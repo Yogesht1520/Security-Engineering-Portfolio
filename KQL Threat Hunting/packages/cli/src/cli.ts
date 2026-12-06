@@ -193,6 +193,7 @@ program
   .description('Run synthetic test assertions against generated datasets')
   .option('-h, --hunt <id>', 'Filter test to specific hunt ID (e.g. HB-ID-001)')
   .option('-r, --report <path>', 'Write JSON validation report to path', 'reports/latest-validation.json')
+  .option('--full-kusto-seeds', 'Run all 30 hunts across all 5 seeds in real Kusto when online')
   .action(async (options) => {
     console.log(pc.bold(pc.cyan('\n🧪 HuntBook Threat Hunting Test Runner\n')));
 
@@ -454,7 +455,8 @@ program
             : pc.red(`  ✖ Seed ${seed} [in-memory]: ${inMemFp} false positives`)
         );
 
-        if (isOnline && kustoSeeds.has(seed)) {
+        if (isOnline && (options.fullKustoSeeds || kustoSeeds.has(seed))) {
+          const targetHunts = options.fullKustoSeeds ? allHuntRecords : criticalHunts;
           const shifted = shiftDatasetTimestampsToRecent(seedDs);
           for (const [tableName, schema] of tableSchemas.entries()) {
             await kusto.dropTableIfExists(tableName);
@@ -465,7 +467,7 @@ program
             }
           }
           let kustoFp = 0;
-          for (const h of criticalHunts) {
+          for (const h of targetHunts) {
             const rows = await kusto.executeQuery(h.query);
             kustoExecutions++;
             if (rows.length > 0) kustoFp++;
@@ -473,15 +475,15 @@ program
           multiSeedResults.push({
             seed,
             engine: 'kusto-emulator',
-            huntsChecked: criticalHunts.length,
+            huntsChecked: targetHunts.length,
             falsePositives: kustoFp,
             passed: kustoFp === 0,
-            huntIds: criticalHunts.map(h => h.id)
+            huntIds: targetHunts.map(h => h.id)
           });
           if (kustoFp > 0) multiSeedFailed++;
           console.log(
             kustoFp === 0
-              ? pc.green(`  ✔ Seed ${seed} [kusto-emulator]: 0 false positives across ${criticalHunts.length} critical hunts`)
+              ? pc.green(`  ✔ Seed ${seed} [kusto-emulator]: 0 false positives across ${targetHunts.length} hunts`)
               : pc.red(`  ✖ Seed ${seed} [kusto-emulator]: ${kustoFp} false positives`)
           );
         }

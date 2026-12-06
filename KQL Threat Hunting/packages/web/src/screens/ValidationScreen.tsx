@@ -1,5 +1,13 @@
-import React from 'react';
-import { CheckCircle2, ShieldCheck, HelpCircle, Terminal, AlertCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  ShieldCheck,
+  AlertTriangle,
+  ExternalLink,
+  XCircle,
+  Clock,
+  HelpCircle
+} from 'lucide-react';
 import type { CatalogHunt } from '../types/index.js';
 import { ValidationBadge } from '../components/Badges.js';
 
@@ -8,10 +16,125 @@ interface ValidationScreenProps {
   onSelectHunt: (hunt: CatalogHunt) => void;
 }
 
+interface PerHuntOutcome {
+  huntId: string;
+  positive: { passed: boolean; matchedRows: number; engine: string; durationMs: number } | null;
+  benign: { passed: boolean; matchedRows: number; engine: string; durationMs: number } | null;
+}
+
+interface MultiSeedResult {
+  seed: number;
+  engine: 'kusto-emulator' | 'in-memory-kql-interpreter';
+  huntsChecked: number;
+  falsePositives: number;
+  passed: boolean;
+}
+
+interface ThresholdResult {
+  huntId: string;
+  caseName: string;
+  expectedRows: number;
+  actualRows: number;
+  passed: boolean;
+  engine: string;
+}
+
+interface ValidationReportV2 {
+  commitSha: string;
+  workflowRunUrl: string | null;
+  executedAt: string;
+  versions?: { generatorVersion: string; scenarioVersion: string; cliVersion: string };
+  validationEnvironment?: { engine: string; nodeVersion: string; platform: string };
+  enginesByCategory?: {
+    standardAssertions: string;
+    thresholdBoundary: string;
+    multiSeedBaseline: string;
+  };
+  summary?: {
+    huntsEvaluated: number;
+    standardAssertions: {
+      totalAssertions: number;
+      passedAssertions: number;
+      failedAssertions: number;
+      positiveAttackAssertions: { passed: number; total: number };
+      benignBaselineAssertions: { passed: number; total: number };
+    };
+    thresholdBoundary?: { totalCases: number; passedCases: number; failedCases: number };
+    multiSeedBaseline?: { totalRuns: number; passedRuns: number; failedRuns: number };
+  };
+  perHuntResults?: PerHuntOutcome[];
+  thresholdBoundaryResults?: ThresholdResult[];
+  multiSeedResults?: MultiSeedResult[];
+}
+
+interface LiveCiRun {
+  id: number;
+  head_sha: string;
+  html_url: string;
+  updated_at: string;
+  conclusion: string | null;
+  status: string;
+}
+
 export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps) {
-  const syntheticCount = hunts.filter((h) => h.validation_level === 'synthetic').length;
-  const totalTests = hunts.reduce((acc, h) => acc + (h.tests?.total || 0), 0);
-  const passedTests = hunts.reduce((acc, h) => acc + (h.tests?.passed || 0), 0);
+  const [report, setReport] = useState<ValidationReportV2 | null>(null);
+  const [reportStatus, setReportStatus] = useState<'loading' | 'loaded' | 'unavailable'>('loading');
+  const [liveCi, setLiveCi] = useState<LiveCiRun | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetch('./validation-report.json')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('not found'))))
+      .then((data: ValidationReportV2) => {
+        if (!cancelled) {
+          setReport(data);
+          setReportStatus('loaded');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setReport(null);
+          setReportStatus('unavailable');
+        }
+      });
+
+    fetch(
+      'https://api.github.com/repos/Yogesht1520/Security-Engineering-Portfolio/actions/workflows/huntbook-ci.yml/runs?per_page=1&status=completed'
+    )
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('ci fetch failed'))))
+      .then((payload) => {
+        const latest = payload?.workflow_runs?.[0];
+        if (!cancelled && latest) {
+          setLiveCi(latest);
+        }
+      })
+      .catch(() => {
+        // Optional live CI status check; fail gracefully when offline or rate-limited
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const isStale =
+    Boolean(report && liveCi?.head_sha && report.commitSha && report.commitSha !== liveCi.head_sha);
+
+  const perHuntById = new Map<string, PerHuntOutcome>();
+  for (const item of report?.perHuntResults || []) {
+    perHuntById.set(item.huntId, item);
+  }
+
+  const inMemorySeeds = (report?.multiSeedResults || []).filter(
+    (s) => s.engine === 'in-memory-kql-interpreter'
+  );
+  const kustoSeeds = (report?.multiSeedResults || []).filter(
+    (s) => s.engine === 'kusto-emulator'
+  );
+
+  const std = report?.summary?.standardAssertions;
+  const thresh = report?.summary?.thresholdBoundary;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -34,7 +157,7 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
             <h3 className="text-xs font-bold font-mono text-white">level: syntax</h3>
           </div>
           <p className="text-xs text-soc-muted leading-relaxed">
-            The query passes abstract syntax tree (AST) parsing and semantic type-checking against Defender XDR / Sentinel table schemas using Microsoft's official KQL engine.
+            KQL abstract syntax tree parsing and schema-aware semantic validation against the configured Defender XDR and Sentinel table schemas using the Kusto language service.
           </p>
           <div className="text-[11px] font-mono text-slate-500">Free • CI validated</div>
         </div>
@@ -62,15 +185,127 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
         </div>
       </div>
 
-      {/* Live Test Evidence Table */}
+      {/* Live / Bundled CI Validation Evidence Summary */}
+      <div className="p-5 rounded-soc bg-soc-surface border border-soc-border space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-blue-400" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-white">
+              CI Validation Evidence Summary
+            </h2>
+          </div>
+
+          {liveCi && (
+            <a
+              href={liveCi.html_url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-mono text-blue-400 hover:underline"
+            >
+              <span>
+                Latest GitHub CI ({liveCi.head_sha.slice(0, 7)} • {liveCi.conclusion || liveCi.status})
+              </span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+
+        {reportStatus === 'unavailable' && (
+          <div className="p-3 rounded-soc border border-amber-700/60 bg-amber-950/30 text-xs text-amber-200 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <strong>Bundled validation report unavailable.</strong> Run{' '}
+              <code className="font-mono bg-black/30 px-1 py-0.5 rounded">
+                node packages/cli/dist/cli.js test --report packages/web/public/validation-report.json
+              </code>{' '}
+              to inspect local execution evidence, or view the latest GitHub Actions workflow run above. Per-hunt statuses below are marked unverified.
+            </div>
+          </div>
+        )}
+
+        {isStale && report && liveCi && (
+          <div className="p-3 rounded-soc border border-amber-700/60 bg-amber-950/30 text-xs text-amber-200 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <strong>Stale validation report:</strong> bundled evidence is from commit{' '}
+              <code className="font-mono">{report.commitSha.slice(0, 7)}</code>, whereas latest completed CI ran on{' '}
+              <code className="font-mono">{liveCi.head_sha.slice(0, 7)}</code>.
+            </div>
+          </div>
+        )}
+
+        {report && (
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+            <div className="p-3 rounded-soc bg-soc-raised/60 border border-soc-border space-y-1">
+              <div className="text-[11px] font-mono text-soc-muted">Validated Commit & Run</div>
+              <div className="font-mono text-white font-semibold">
+                {report.commitSha.slice(0, 7)}
+              </div>
+              <div className="text-[11px] text-soc-muted">
+                {new Date(report.executedAt).toLocaleString()}
+              </div>
+              {report.workflowRunUrl && (
+                <a
+                  href={report.workflowRunUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-mono text-blue-400 hover:underline"
+                >
+                  <span>Workflow Run</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+
+            <div className="p-3 rounded-soc bg-soc-raised/60 border border-soc-border space-y-1">
+              <div className="text-[11px] font-mono text-soc-muted">Standard Assertions</div>
+              <div className="font-mono text-white font-semibold">
+                {std ? `${std.passedAssertions} / ${std.totalAssertions} passed` : 'N/A'}
+              </div>
+              <div className="text-[11px] text-soc-muted">
+                Engine: {report.enginesByCategory?.standardAssertions || report.validationEnvironment?.engine || 'unknown'}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-soc bg-soc-raised/60 border border-soc-border space-y-1">
+              <div className="text-[11px] font-mono text-soc-muted">Threshold-Boundary Suite</div>
+              <div className="font-mono text-white font-semibold">
+                {thresh ? `${thresh.passedCases} / ${thresh.totalCases} passed` : 'Not included'}
+              </div>
+              <div className="text-[11px] text-soc-muted">
+                Engine: {report.enginesByCategory?.thresholdBoundary || 'unknown'}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-soc bg-soc-raised/60 border border-soc-border space-y-1">
+              <div className="text-[11px] font-mono text-soc-muted">Multi-Seed Baseline (By Engine)</div>
+              <div className="text-[11px] font-mono text-white">
+                In-memory: {inMemorySeeds.filter((s) => s.passed).length}/{inMemorySeeds.length} seeds
+              </div>
+              <div className="text-[11px] font-mono text-white">
+                Kusto: {kustoSeeds.length > 0 ? `${kustoSeeds.filter((s) => s.passed).length}/${kustoSeeds.length} seeds` : '0 seeds (offline)'}
+              </div>
+              <div className="text-[11px] text-amber-400 font-mono">
+                Tenant validation: Not yet demonstrated
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Per-Hunt Test Evidence Table */}
       <div className="p-5 rounded-soc bg-soc-surface border border-soc-border space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-white">Automated Test Execution Evidence</h2>
+            <ShieldCheck className="w-4 h-4 text-blue-400" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-white">Per-Hunt Execution Evidence</h2>
           </div>
-          <span className="text-xs font-mono text-emerald-400">
-            {passedTests} / {totalTests} Tests Passing (100%)
+          <span className="text-xs font-mono text-soc-muted">
+            {std
+              ? `${std.passedAssertions} / ${std.totalAssertions} assertions passing (${report?.validationEnvironment?.engine})`
+              : reportStatus === 'loading'
+              ? 'Loading validation report...'
+              : 'Report unavailable (unverified)'}
           </span>
         </div>
 
@@ -81,33 +316,52 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
                 <th className="py-2.5 px-4">Hunt ID</th>
                 <th className="py-2.5 px-4">Title</th>
                 <th className="py-2.5 px-4">Validation Level</th>
-                <th className="py-2.5 px-4">Test Cases</th>
+                <th className="py-2.5 px-4">Engine</th>
                 <th className="py-2.5 px-4">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-soc-border/60">
-              {hunts.map((hunt) => (
-                <tr
-                  key={hunt.id}
-                  onClick={() => onSelectHunt(hunt)}
-                  className="hover:bg-soc-raised/60 transition-colors cursor-pointer group"
-                >
-                  <td className="py-2.5 px-4 font-mono font-bold text-blue-400">{hunt.id}</td>
-                  <td className="py-2.5 px-4 font-medium text-white group-hover:text-blue-400 transition-colors">
-                    {hunt.title}
-                  </td>
-                  <td className="py-2.5 px-4">
-                    <ValidationBadge level={hunt.validation_level} />
-                  </td>
-                  <td className="py-2.5 px-4 font-mono text-soc-muted">
-                    {hunt.tests?.total || 0} assertions
-                  </td>
-                  <td className="py-2.5 px-4 text-emerald-400 font-mono text-xs flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>PASSED</span>
-                  </td>
-                </tr>
-              ))}
+              {hunts.map((hunt) => {
+                const outcome = perHuntById.get(hunt.id);
+                const hasOutcome = Boolean(outcome?.positive && outcome?.benign);
+                const allPassed = Boolean(outcome?.positive?.passed && outcome?.benign?.passed);
+                const engineLabel = outcome?.positive?.engine || outcome?.benign?.engine || '—';
+
+                return (
+                  <tr
+                    key={hunt.id}
+                    onClick={() => onSelectHunt(hunt)}
+                    className="hover:bg-soc-raised/60 transition-colors cursor-pointer group"
+                  >
+                    <td className="py-2.5 px-4 font-mono font-bold text-blue-400">{hunt.id}</td>
+                    <td className="py-2.5 px-4 font-medium text-white group-hover:text-blue-400 transition-colors">
+                      {hunt.title}
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <ValidationBadge level={hunt.validation_level} />
+                    </td>
+                    <td className="py-2.5 px-4 font-mono text-soc-muted">{engineLabel}</td>
+                    <td className="py-2.5 px-4 font-mono text-xs">
+                      {!hasOutcome ? (
+                        <span className="text-amber-400 inline-flex items-center gap-1">
+                          <HelpCircle className="w-3.5 h-3.5" />
+                          <span>UNVERIFIED</span>
+                        </span>
+                      ) : allPassed ? (
+                        <span className="text-emerald-400 inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>PASSED</span>
+                        </span>
+                      ) : (
+                        <span className="text-red-400 inline-flex items-center gap-1">
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>FAILED</span>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -115,4 +369,3 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
     </div>
   );
 }
-

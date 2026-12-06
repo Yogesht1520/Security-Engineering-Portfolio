@@ -30,4 +30,5 @@ test-results/
 playwright-report/
 blob-report/
 reports/
+packages/web/public/validation-report.json
 
