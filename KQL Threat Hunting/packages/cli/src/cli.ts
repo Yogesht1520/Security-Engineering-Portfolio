@@ -190,6 +190,7 @@ program
   .command('test')
   .description('Run synthetic test assertions against generated datasets')
   .option('-h, --hunt <id>', 'Filter test to specific hunt ID (e.g. HB-ID-001)')
+  .option('-r, --report <path>', 'Write JSON validation report to path', 'reports/latest-validation.json')
   .action(async (options) => {
     console.log(pc.bold(pc.cyan('\n🧪 HuntBook Threat Hunting Test Runner\n')));
 
@@ -382,9 +383,8 @@ program
           // ignore if git is unavailable
         }
       }
-      const reportDir = path.resolve(rootDir, 'reports');
-      fs.mkdirSync(reportDir, { recursive: true });
-      const reportPath = path.join(reportDir, 'latest-validation.json');
+      const reportPath = path.resolve(rootDir, options.report || 'reports/latest-validation.json');
+      fs.mkdirSync(path.dirname(reportPath), { recursive: true });
       fs.writeFileSync(
         reportPath,
         JSON.stringify(
@@ -399,12 +399,18 @@ program
             baselineSeed: 1337,
             summary: {
               huntsEvaluated: totalHunts,
-              totalAssertions: totalTests,
-              passedAssertions: passedTests,
-              failedAssertions: totalTests - passedTests,
-              positiveAttackAssertions: { passed: attackPassed, total: attackTotal },
-              benignBaselineAssertions: { passed: baselinePassed, total: baselineTotal },
-              realKustoExecutions: kustoExecutions
+              standardAssertions: {
+                totalAssertions: totalTests,
+                passedAssertions: passedTests,
+                failedAssertions: totalTests - passedTests,
+                positiveAttackAssertions: { passed: attackPassed, total: attackTotal },
+                benignBaselineAssertions: { passed: baselinePassed, total: baselineTotal }
+              },
+              realKustoExecution: {
+                engine: isOnline ? 'kusto-emulator' : 'in-memory-kql-interpreter',
+                executedCount: kustoExecutions,
+                totalAssertions: totalTests
+              }
             },
             benignEventsPerTable: baselineTableCounts || {},
             results: reportResults

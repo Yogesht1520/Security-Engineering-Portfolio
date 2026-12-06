@@ -45,7 +45,7 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
             <h3 className="text-xs font-bold font-mono text-blue-400">level: synthetic (Current standard)</h3>
           </div>
           <p className="text-xs text-soc-muted leading-relaxed">
-            Tested against deterministically generated attack telemetry in a local Kusto container. Verified to match positive attack indicators and return <strong>0 false positives</strong> against benign noise.
+            Tested against deterministically generated attack telemetry in a local Kusto container. Verified to match positive attack indicators; no detections were observed in the tested synthetic baseline datasets.
           </p>
           <div className="text-[11px] font-mono text-blue-400">Free • Docker container tested</div>
         </div>
@@ -58,7 +58,7 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
           <p className="text-xs text-soc-muted leading-relaxed">
             Executed inside an enterprise Microsoft Defender XDR or Microsoft Sentinel production/dev tenant against live environment telemetry. Requires environment notes.
           </p>
-          <div className="text-[11px] font-mono text-emerald-400">Production tenant verified</div>
+          <div className="text-[11px] font-mono text-amber-400">Not yet demonstrated</div>
         </div>
       </div>
 

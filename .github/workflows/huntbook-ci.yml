@@ -54,7 +54,15 @@ jobs:
         run: node packages/cli/dist/cli.js validate
 
       - name: Run Synthetic Attack & Benign Baseline Test Suite
-        run: node packages/cli/dist/cli.js test
+        run: node packages/cli/dist/cli.js test --report reports/validation-synthetic.json
+
+      - name: Upload Synthetic Validation Report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: validation-report-synthetic
+          path: KQL Threat Hunting/reports/validation-synthetic.json
+          if-no-files-found: warn
 
       - name: Run Workspace Unit, Mutation & Exporter Tests
         run: pnpm test
@@ -117,7 +125,15 @@ jobs:
           exit 1
 
       - name: Execute Real .kql Hunts Against Ingested Attack & Benign Datasets in Kusto
-        run: node packages/cli/dist/cli.js test
+        run: node packages/cli/dist/cli.js test --report reports/validation-kusto.json
+
+      - name: Upload Kusto Validation Report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: validation-report-kusto
+          path: KQL Threat Hunting/reports/validation-kusto.json
+          if-no-files-found: warn
 
       - name: Collect Kusto Emulator Logs on Failure
         if: failure()

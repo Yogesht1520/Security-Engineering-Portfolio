@@ -841,5 +841,59 @@ describe('Detection Integrity & Mutation Testing', () => {
     expect(evaluateKqlQuery(sprayQuery, new Map([['SigninLogs', makeSpray(9, 9)]])).length).toBe(0);
     expect(evaluateKqlQuery(sprayQuery, new Map([['SigninLogs', makeSpray(10, 10)]])).length).toBe(1);
   });
+
+  it('P1 Seed Reproducibility & Diversity Gate: deterministic generation and diverse baseline population', () => {
+    const serializeDataset = (ds: Map<string, Record<string, any>[]>) =>
+      JSON.stringify(
+        Array.from(ds.entries()).sort(([a], [b]) => a.localeCompare(b))
+      );
+
+    const makeBaselineConfig = (seed: number) => ({
+      id: `baseline-repro-${seed}`,
+      title: `Baseline ${seed}`,
+      seed,
+      window: { start: '2026-11-05T00:00:00Z', duration: '24h' },
+      baseline: { users: 50, tables: [...ALL_BASELINE_TABLES] },
+      steps: []
+    });
+
+    const ds1 = generateScenarioDataset(makeBaselineConfig(1337));
+    const ds2 = generateScenarioDataset(makeBaselineConfig(1337));
+    const dsOther = generateScenarioDataset(makeBaselineConfig(2026));
+
+    // Identical seed -> byte-identical serialized telemetry; different seed -> distinct telemetry
+    expect(serializeDataset(ds1)).toBe(serializeDataset(ds2));
+    expect(serializeDataset(ds1)).not.toBe(serializeDataset(dsOther));
+
+    // Repeated execution yields identical detection results
+    const rwQuery = fs.readFileSync(path.join(rootDir, 'hunts/ransomware/T1490-shadow-copy-deletion.kql'), 'utf8');
+    const r1 = evaluateKqlQuery(rwQuery, ds1);
+    const r2 = evaluateKqlQuery(rwQuery, ds2);
+    expect(r1).toEqual(r2);
+
+    // Diversity metrics on generated baseline
+    const uniqueUsers = new Set<string>();
+    const uniqueIps = new Set<string>();
+    const uniqueDevices = new Set<string>();
+    const processNames = new Set<string>();
+
+    for (const row of ds1.get('SigninLogs') || []) {
+      if (row.UserPrincipalName) uniqueUsers.add(row.UserPrincipalName);
+      if (row.IPAddress) uniqueIps.add(row.IPAddress);
+    }
+    for (const row of ds1.get('DeviceProcessEvents') || []) {
+      if (row.DeviceName) uniqueDevices.add(row.DeviceName);
+      if (row.FileName) processNames.add(row.FileName);
+    }
+    for (const row of ds1.get('DeviceNetworkEvents') || []) {
+      if (row.DeviceName) uniqueDevices.add(row.DeviceName);
+      if (row.RemoteIP) uniqueIps.add(row.RemoteIP);
+    }
+
+    expect(uniqueUsers.size).toBeGreaterThanOrEqual(40);
+    expect(uniqueIps.size).toBeGreaterThanOrEqual(40);
+    expect(uniqueDevices.size).toBeGreaterThanOrEqual(40);
+    expect(processNames.has('MsMpEng.exe') || processNames.has('msiexec.exe')).toBe(true);
+  });
 });
 
