@@ -125,7 +125,7 @@ jobs:
 
       - name: Upload Kusto Emulator Logs Artifact
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e2aeb5fd64faa8d618105b5786c1 # v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kusto-emulator-logs
           path: KQL Threat Hunting/kusto-emulator.log
