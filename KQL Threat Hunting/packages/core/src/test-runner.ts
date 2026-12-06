@@ -44,8 +44,14 @@ export function shiftDatasetTimestampsToRecent(
 
   if (maxTs === -Infinity) return dataset;
 
-  // Align latest event to 60s before current UTC time so Kusto ago() filters evaluate accurately
-  const offsetMs = Date.now() - 60_000 - maxTs;
+  // Align latest event to 60s before current UTC time, avoiding 10m/30m/1h/2h bin() boundaries
+  // so short threshold bursts are never split across wall-clock bin edges during Kusto CI runs.
+  let targetMaxTs = Date.now() - 60_000;
+  const rem10m = targetMaxTs % (10 * 60_000);
+  if (rem10m < 2 * 60_000) {
+    targetMaxTs = targetMaxTs - rem10m - 5_000;
+  }
+  const offsetMs = targetMaxTs - maxTs;
   const shifted = new Map<string, Record<string, any>[]>();
   const timeCols = ['Timestamp', 'TimeGenerated', 'InitiatingProcessCreationTime'];
 
