@@ -1,14 +1,15 @@
 # HuntBook: KQL Threat Hunting Library & Lab
 
 > **A locally runnable, synthetic-telemetry-validated KQL threat hunting and detection-as-code platform, designed around Microsoft Defender XDR and Sentinel schemas.**  
-> Authored by **Yogesh Thakur** · Status: **v1.0.0 Complete**
+> Authored by **Yogesh Thakur** · Status: **Active Development — Kusto Integration Hardening**
 
-[![CI Status](https://img.shields.io/badge/CI-passing-brightgreen)]()
-[![Validation Level](https://img.shields.io/badge/Validation-synthetic%20(100%25)-blue)]()
+[![CI Status](https://img.shields.io/badge/Static%20%26%20Synthetic%20CI-passing-brightgreen)]()
+[![Synthetic Validation](https://img.shields.io/badge/Synthetic%20Validation-60%20%2F%2060-blue)]()
+[![Kusto Emulator](https://img.shields.io/badge/Kusto%20Emulator-60%20%2F%2060%20(Local%20Verified)-purple)]()
+[![Tenant Validation](https://img.shields.io/badge/Live%20Tenant%20Validation-Not%20Yet%20Demonstrated-lightgrey)]()
 [![Web Console](https://img.shields.io/badge/Web%20Console-React%2018%20%2B%20Tailwind-blue)]()
 [![Lab Mode](https://img.shields.io/badge/Lab%20Runtime-Kusto%20Emulator%20%2B%20Fastify-purple)]()
 [![Hunts Authored](https://img.shields.io/badge/Hunts-30%20%2F%2030-brightgreen)]()
-[![Tests](https://img.shields.io/badge/Tests-60%20passed%20%7C%200%20failed-brightgreen)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![MITRE ATT&CK](https://img.shields.io/badge/MITRE%20ATT%26CK-v17-red)]()
 

@@ -1,6 +1,6 @@
 services:
   kusto-emulator:
-    image: mcr.microsoft.com/azuredataexplorer/kustainer-linux:latest
+    image: mcr.microsoft.com/azuredataexplorer/kustainer-linux@sha256:55edc8291fdd2cd4446e5a41469c806254a6773ccd19a4333f7baa0c58f6bd2c
     container_name: huntbook-kusto-emulator
     restart: unless-stopped
     environment:

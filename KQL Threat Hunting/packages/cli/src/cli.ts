@@ -290,7 +290,9 @@ program
           } catch (err: any) {
             const durationMs = Date.now() - execStartTime;
             console.log(pc.red(`✖ FAIL (Kusto emulator error in ${durationMs}ms)`));
-            console.log(pc.red(`    - ${err?.message || String(err)}`));
+            console.log(pc.red(`    - Hunt: ${hunt.id} (${path.relative(rootDir, kqlFile)})`));
+            console.log(pc.red(`    - Dataset: ${t.dataset} (tables: ${Array.from(targetDataset.keys()).join(', ') || 'none'})`));
+            console.log(pc.red(`    - Error: ${err?.message || String(err)}`));
             continue;
           }
         } else {

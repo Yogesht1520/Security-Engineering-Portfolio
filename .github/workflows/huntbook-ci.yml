@@ -119,6 +119,18 @@ jobs:
       - name: Execute Real .kql Hunts Against Ingested Attack & Benign Datasets in Kusto
         run: node packages/cli/dist/cli.js test
 
+      - name: Collect Kusto Emulator Logs on Failure
+        if: failure()
+        run: docker compose logs kusto-emulator > kusto-emulator.log
+
+      - name: Upload Kusto Emulator Logs Artifact
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e2aeb5fd64faa8d618105b5786c1 # v4.6.2
+        with:
+          name: kusto-emulator-logs
+          path: KQL Threat Hunting/kusto-emulator.log
+          if-no-files-found: warn
+
       - name: Tear Down Kusto Emulator
         if: always()
         run: docker compose down -v

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs';
 import { evaluateKqlQuery } from '../src/kql-evaluator.js';
-import { evaluateAssertions, runQueryInKustoEmulator } from '../src/test-runner.js';
+import { evaluateAssertions, runQueryInKustoEmulator, shiftDatasetTimestampsToRecent } from '../src/test-runner.js';
 import { loadTableSchemas } from '../src/schema-loader.js';
 import { KustoClient } from '../src/kusto-client.js';
 import { loadScenarioFromFile, generateScenarioDataset } from '../../datagen/src/index.js';
@@ -303,12 +303,34 @@ describe('Detection Integrity & Mutation Testing', () => {
 
     const rows = await runQueryInKustoEmulator(mockClient, ds, tableSchemas, 'DeviceProcessEvents');
     expect(rows.length).toBe(1);
-    expect(callOrder).toEqual([
-      'drop:DeviceProcessEvents',
-      'create:DeviceProcessEvents',
-      'ingest:DeviceProcessEvents:1',
-      'query'
+    expect(callOrder).toContain('drop:DeviceProcessEvents');
+    expect(callOrder).toContain('create:DeviceProcessEvents');
+    expect(callOrder).toContain('ingest:DeviceProcessEvents:1');
+    // All 12 schema tables must be created even if a scenario has 0 rows for them
+    expect(callOrder).toContain('create:DeviceNetworkEvents');
+    expect(callOrder).toContain('create:AuditLogs');
+    expect(callOrder[callOrder.length - 1]).toBe('query');
+
+    // Verify timestamp shifting preserves event ordering, deltas, and process creation times
+    const shiftInput = new Map<string, Record<string, any>[]>([
+      ['DeviceNetworkEvents', [
+        {
+          Timestamp: '2026-01-10T08:00:00.000Z',
+          InitiatingProcessCreationTime: '2026-01-10T07:59:30.000Z'
+        },
+        {
+          Timestamp: '2026-01-10T08:05:00.000Z',
+          InitiatingProcessCreationTime: '2026-01-10T07:59:30.000Z'
+        }
+      ]]
     ]);
+    const shifted = shiftDatasetTimestampsToRecent(shiftInput).get('DeviceNetworkEvents')!;
+    const t0 = Date.parse(shifted[0].Timestamp);
+    const t1 = Date.parse(shifted[1].Timestamp);
+    const p0 = Date.parse(shifted[0].InitiatingProcessCreationTime);
+    expect(t1 - t0).toBe(5 * 60 * 1000);
+    expect(t0 - p0).toBe(30 * 1000);
+    expect(shifted[0].InitiatingProcessCreationTime).toBe(shifted[1].InitiatingProcessCreationTime);
 
     const failingClient = {
       ...mockClient,

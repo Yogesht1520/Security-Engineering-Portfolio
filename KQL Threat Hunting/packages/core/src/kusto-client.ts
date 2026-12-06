@@ -39,7 +39,8 @@ export class KustoClient {
 
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Kusto management command failed (${res.status}): ${text}`);
+      const activityId = res.headers.get('x-ms-activity-id') || res.headers.get('x-ms-client-request-id') || 'none';
+      throw new Error(`Kusto management command failed (${res.status}, activityId=${activityId}): ${text}`);
     }
 
     return res.json();
@@ -55,7 +56,8 @@ export class KustoClient {
 
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Kusto query failed (${res.status}): ${text}`);
+      const activityId = res.headers.get('x-ms-activity-id') || res.headers.get('x-ms-client-request-id') || 'none';
+      throw new Error(`Kusto query failed (${res.status}, activityId=${activityId}): ${text}`);
     }
 
     const data = (await res.json()) as KustoQueryResponse;

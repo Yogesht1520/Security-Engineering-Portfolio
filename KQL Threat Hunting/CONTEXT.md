@@ -1,7 +1,7 @@
 # Project Context: HuntBook
 
 > **Working name:** HuntBook (`kql-threat-hunting`)  
-> **Owner:** Yogesh Thakur · **Status:** v1.0.0 Complete · **Current Phase:** Production Polish & Review Refinements  
+> **Owner:** Yogesh Thakur · **Status:** Active Development · **Current Phase:** Kusto Emulator Integration Hardening  
 > This file is the authoritative project context and rules. If anything elsewhere conflicts with it, this file wins.
 
 ---
@@ -66,7 +66,7 @@ The stack in Section 5 of `HUNTBOOK_PLAN.md` is final. No new library, language,
 ## Current state
 | Field | Value |
 |---|---|
-| **Current phase** | v1.0.0 Production Complete (All Phases 0 - 6 Complete) |
+| **Current phase** | Kusto Emulator Integration Hardening (Pre-v1.0.0 Release Verification) |
 | **Last completed task** | Authored all 30 hunts, generated ATT&CK Navigator v4.5 layer, Sentinel exporter, 60 synthetic tests passing, Web SOC console built, and completed Interview Kit (demo script, interview FAQ, architecture, 3 hunt notes) |
 | **Next task** | Project maintenance and community contributions |
 | **Hunts authored** | 30 / 30 |

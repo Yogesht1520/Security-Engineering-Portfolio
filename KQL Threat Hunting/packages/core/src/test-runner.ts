@@ -23,7 +23,12 @@ export interface TestResult {
   errors: string[];
 }
 
-function shiftDatasetTimestampsToRecent(
+/**
+ * Shifts synthetic event timestamps so the latest event is 60s before current UTC time.
+ * This allows real Kusto `ago()` filters to evaluate genuinely while preserving all
+ * relative inter-event deltas, sliding correlation windows, and process creation times.
+ */
+export function shiftDatasetTimestampsToRecent(
   dataset: Map<string, Record<string, any>[]>
 ): Map<string, Record<string, any>[]> {
   let maxTs = -Infinity;
@@ -73,15 +78,18 @@ export async function runQueryInKustoEmulator(
 ): Promise<Record<string, any>[]> {
   const preparedDataset = shiftDatasetTimestampsToRecent(dataset);
 
-  for (const [tableName, rows] of preparedDataset.entries()) {
-    const schema = tableSchemas.get(tableName);
-    if (!schema) {
+  for (const tableName of preparedDataset.keys()) {
+    if (!tableSchemas.has(tableName)) {
       throw new Error(`Missing table schema for '${tableName}' during Kusto emulator ingestion`);
     }
+  }
 
+  // Ensure all 12 Microsoft schema tables exist in Kusto (even when a scenario has 0 rows for a table)
+  for (const [tableName, schema] of tableSchemas.entries()) {
     await kusto.dropTableIfExists(tableName);
     await kusto.createTable(tableName, schema.columns);
 
+    const rows = preparedDataset.get(tableName) || [];
     if (rows.length > 0) {
       await kusto.ingestRows(
         tableName,
