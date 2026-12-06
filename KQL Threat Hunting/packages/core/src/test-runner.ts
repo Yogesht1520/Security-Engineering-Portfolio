@@ -29,7 +29,8 @@ export interface TestResult {
  * relative inter-event deltas, sliding correlation windows, and process creation times.
  */
 export function shiftDatasetTimestampsToRecent(
-  dataset: Map<string, Record<string, any>[]>
+  dataset: Map<string, Record<string, any>[]>,
+  nowMs: number = Date.now()
 ): Map<string, Record<string, any>[]> {
   let maxTs = -Infinity;
   for (const rows of dataset.values()) {
@@ -46,7 +47,7 @@ export function shiftDatasetTimestampsToRecent(
 
   // Align latest event to 60s before current UTC time, avoiding 10m/30m/1h/2h bin() boundaries
   // so short threshold bursts are never split across wall-clock bin edges during Kusto CI runs.
-  let targetMaxTs = Date.now() - 60_000;
+  let targetMaxTs = nowMs - 60_000;
   const rem10m = targetMaxTs % (10 * 60_000);
   if (rem10m < 2 * 60_000) {
     targetMaxTs = targetMaxTs - rem10m - 5_000;

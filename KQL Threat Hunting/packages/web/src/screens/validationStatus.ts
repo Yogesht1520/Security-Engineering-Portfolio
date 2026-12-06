@@ -76,10 +76,113 @@ export interface DerivedValidationState {
   overallHealthy: boolean;
 }
 
+export function isReportComplete(
+  report: ValidationReportV2 | null,
+  expectedHuntIds?: string[]
+): boolean {
+  if (!report) return false;
+
+  // 1. Valid commit SHA
+  if (typeof report.commitSha !== 'string' || report.commitSha.trim().length < 7 || report.commitSha === 'unknown') {
+    return false;
+  }
+
+  // 2. Valid execution timestamp
+  if (typeof report.executedAt !== 'string' || Number.isNaN(Date.parse(report.executedAt))) {
+    return false;
+  }
+
+  // 3. Standard assertion totals and internally consistent counts
+  const std = report.summary?.standardAssertions;
+  if (
+    !std ||
+    typeof std.totalAssertions !== 'number' ||
+    typeof std.passedAssertions !== 'number' ||
+    typeof std.failedAssertions !== 'number' ||
+    std.totalAssertions <= 0 ||
+    std.passedAssertions < 0 ||
+    std.failedAssertions < 0 ||
+    std.passedAssertions + std.failedAssertions !== std.totalAssertions
+  ) {
+    return false;
+  }
+  if (
+    !std.positiveAttackAssertions ||
+    !std.benignBaselineAssertions ||
+    std.positiveAttackAssertions.total + std.benignBaselineAssertions.total !== std.totalAssertions ||
+    std.positiveAttackAssertions.passed + std.benignBaselineAssertions.passed !== std.passedAssertions
+  ) {
+    return false;
+  }
+
+  // 4. Threshold-boundary evidence
+  const thresh = report.summary?.thresholdBoundary;
+  if (
+    !thresh ||
+    typeof thresh.totalCases !== 'number' ||
+    typeof thresh.passedCases !== 'number' ||
+    typeof thresh.failedCases !== 'number' ||
+    thresh.totalCases <= 0 ||
+    thresh.passedCases < 0 ||
+    thresh.failedCases < 0 ||
+    thresh.passedCases + thresh.failedCases !== thresh.totalCases
+  ) {
+    return false;
+  }
+
+  // 5. Multi-seed evidence
+  const seeds = report.summary?.multiSeedBaseline;
+  if (
+    !seeds ||
+    typeof seeds.totalRuns !== 'number' ||
+    typeof seeds.passedRuns !== 'number' ||
+    typeof seeds.failedRuns !== 'number' ||
+    seeds.totalRuns <= 0 ||
+    seeds.passedRuns < 0 ||
+    seeds.failedRuns < 0 ||
+    seeds.passedRuns + seeds.failedRuns !== seeds.totalRuns
+  ) {
+    return false;
+  }
+
+  // 6 & 7. Per-hunt results cover expected hunt inventory and each has both positive and benign outcomes
+  const perHunt = report.perHuntResults;
+  if (!Array.isArray(perHunt) || perHunt.length === 0) {
+    return false;
+  }
+  if (typeof report.summary?.huntsEvaluated !== 'number' || perHunt.length < report.summary.huntsEvaluated) {
+    return false;
+  }
+
+  const byId = new Map<string, PerHuntOutcome>();
+  for (const entry of perHunt) {
+    if (
+      !entry ||
+      typeof entry.huntId !== 'string' ||
+      !entry.positive ||
+      typeof entry.positive.passed !== 'boolean' ||
+      !entry.benign ||
+      typeof entry.benign.passed !== 'boolean'
+    ) {
+      return false;
+    }
+    byId.set(entry.huntId, entry);
+  }
+
+  if (expectedHuntIds && expectedHuntIds.length > 0) {
+    for (const id of expectedHuntIds) {
+      if (!byId.has(id)) return false;
+    }
+  }
+
+  return true;
+}
+
 export function deriveValidationStates(
   report: ValidationReportV2 | null,
   liveCi: LiveCiRun | null,
-  jobs: LiveCiJob[] | null
+  jobs: LiveCiJob[] | null,
+  expectedHuntIds?: string[]
 ): DerivedValidationState {
   let workflowStatus: WorkflowStatus = 'unavailable';
   if (liveCi) {
@@ -111,14 +214,18 @@ export function deriveValidationStates(
   }
 
   let reportEvidenceStatus: ReportEvidenceStatus = 'unavailable';
-  if (report) {
-    const stdFailed = (report.summary?.standardAssertions?.failedAssertions ?? 0) > 0;
-    const threshFailed = (report.summary?.thresholdBoundary?.failedCases ?? 0) > 0;
-    const seedFailed = (report.summary?.multiSeedBaseline?.failedRuns ?? 0) > 0;
+  if (isReportComplete(report, expectedHuntIds)) {
+    const r = report!;
+    const stdFailed = r.summary!.standardAssertions.failedAssertions > 0;
+    const threshFailed = r.summary!.thresholdBoundary!.failedCases > 0;
+    const seedFailed = r.summary!.multiSeedBaseline!.failedRuns > 0;
+    const perHuntFailed = r.perHuntResults!.some(
+      (h) => !h.positive?.passed || !h.benign?.passed
+    );
 
-    if (stdFailed || threshFailed || seedFailed) {
+    if (stdFailed || threshFailed || seedFailed || perHuntFailed) {
       reportEvidenceStatus = 'failed';
-    } else if (liveCi?.head_sha && report.commitSha && report.commitSha !== liveCi.head_sha) {
+    } else if (liveCi?.head_sha && r.commitSha !== liveCi.head_sha) {
       reportEvidenceStatus = 'stale';
     } else {
       reportEvidenceStatus = 'passed';

@@ -94,7 +94,7 @@ export function ValidationScreen({ hunts, onSelectHunt, initialState }: Validati
     workflowStatus,
     kustoIntegrationStatus,
     overallHealthy
-  } = deriveValidationStates(report, liveCi, ciJobs);
+  } = deriveValidationStates(report, liveCi, ciJobs, hunts.map((h) => h.id));
 
   const perHuntById = new Map<string, PerHuntOutcome>();
   for (const item of report?.perHuntResults || []) {

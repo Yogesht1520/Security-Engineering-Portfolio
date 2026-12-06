@@ -171,8 +171,8 @@ describe('ValidationScreen & CI Evidence State Gating', () => {
       { name: 'Real Kusto Emulator Integration Tests', status: 'completed', conclusion: 'success' }
     ];
 
-    const state = deriveValidationStates(partialReport, liveCi, jobs);
-    expect(state.reportEvidenceStatus).toBe('failed');
+    const state = deriveValidationStates(partialReport, liveCi, jobs, sampleHunts.map((h) => h.id));
+    expect(state.reportEvidenceStatus).toBe('unavailable');
     expect(state.overallHealthy).toBe(false);
 
     const html = renderToStaticMarkup(
@@ -184,6 +184,51 @@ describe('ValidationScreen & CI Evidence State Gating', () => {
     );
     expect(html).toContain('PASSED');
     expect(html).toContain('UNVERIFIED');
+  });
+
+  it('classifies empty or malformed report as unavailable instead of passed', () => {
+    const malformed = {
+      commitSha: '',
+      workflowRunUrl: null,
+      executedAt: '',
+      summary: {},
+      perHuntResults: []
+    } as unknown as ValidationReportV2;
+
+    const state = deriveValidationStates(malformed, null, null);
+    expect(state.reportEvidenceStatus).toBe('unavailable');
+    expect(state.overallHealthy).toBe(false);
+  });
+
+  it('classifies report as unavailable when summary says passed but perHuntResults are missing', () => {
+    const missingHuntsReport: ValidationReportV2 = {
+      ...baseReport,
+      perHuntResults: []
+    };
+
+    const state = deriveValidationStates(missingHuntsReport, null, null, sampleHunts.map((h) => h.id));
+    expect(state.reportEvidenceStatus).toBe('unavailable');
+    expect(state.overallHealthy).toBe(false);
+  });
+
+  it('classifies report as unavailable when assertion totals are internally inconsistent', () => {
+    const inconsistentReport: ValidationReportV2 = {
+      ...baseReport,
+      summary: {
+        ...baseReport.summary!,
+        standardAssertions: {
+          totalAssertions: 4,
+          passedAssertions: 3,
+          failedAssertions: 0, // 3 + 0 !== 4
+          positiveAttackAssertions: { passed: 2, total: 2 },
+          benignBaselineAssertions: { passed: 1, total: 2 }
+        }
+      }
+    };
+
+    const state = deriveValidationStates(inconsistentReport, null, null);
+    expect(state.reportEvidenceStatus).toBe('unavailable');
+    expect(state.overallHealthy).toBe(false);
   });
 
   it('marks overallHealthy=true only when report, workflow, and Kusto job all succeed on matching commit', () => {

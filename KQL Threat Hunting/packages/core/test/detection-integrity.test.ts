@@ -825,20 +825,18 @@ describe('Detection Integrity & Mutation Testing', () => {
   });
 
   it('shiftDatasetTimestampsToRecent avoids splitting bursts across wall-clock bin() boundaries', () => {
-    const realNow = Date.now;
-    try {
-      // Simulate CI running right after 18:00 UTC (targetMaxTs = 18:00:05Z without guard)
-      Date.now = () => Date.parse('2026-12-06T18:01:05.000Z');
-      const burst = Array.from({ length: 20 }, (_, i) => ({
-        Timestamp: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 1_000).toISOString()
-      }));
-      const shifted = shiftDatasetTimestampsToRecent(new Map([['DeviceFileEvents', burst]]));
-      const rows = shifted.get('DeviceFileEvents') || [];
-      const bins = new Set(rows.map(r => Math.floor(Date.parse(r.Timestamp) / (10 * 60_000))));
-      expect(bins.size).toBe(1);
-    } finally {
-      Date.now = realNow;
-    }
+    // Deterministic injected clock right after 18:00 UTC (targetMaxTs = 18:00:05Z without guard)
+    const injectedNowMs = Date.parse('2026-12-06T18:01:05.000Z');
+    const burst = Array.from({ length: 20 }, (_, i) => ({
+      Timestamp: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 1_000).toISOString()
+    }));
+    const shifted = shiftDatasetTimestampsToRecent(
+      new Map([['DeviceFileEvents', burst]]),
+      injectedNowMs
+    );
+    const rows = shifted.get('DeviceFileEvents') || [];
+    const bins = new Set(rows.map(r => Math.floor(Date.parse(r.Timestamp) / (10 * 60_000))));
+    expect(bins.size).toBe(1);
   });
 });
 
