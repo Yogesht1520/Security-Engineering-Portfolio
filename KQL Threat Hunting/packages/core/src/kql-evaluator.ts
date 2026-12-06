@@ -767,7 +767,8 @@ function evaluateScalarExpression(raw: string, row: Record<string, any>, ctx: Kq
   if (s.startsWith('tostring(') && s.endsWith(')')) {
     const inner = s.slice(9, -1).trim();
     const val = evaluateScalarExpression(inner, row, ctx);
-    return val !== undefined && val !== null ? String(val) : '';
+    if (val === undefined || val === null) return '';
+    return typeof val === 'object' ? JSON.stringify(val) : String(val);
   }
 
   // tolower(...)
@@ -1194,14 +1195,39 @@ function getFieldValue(obj: Record<string, any>, pathStr: string): any {
   let curr: any = obj;
   for (const part of parts) {
     if (curr === undefined || curr === null) return undefined;
-    curr = curr[part];
+    const arrMatch = part.match(/^([A-Za-z0-9_]+)\[(\d+)\]$/);
+    if (arrMatch) {
+      curr = curr[arrMatch[1]];
+      if (Array.isArray(curr)) {
+        curr = curr[parseInt(arrMatch[2], 10)];
+      } else {
+        return undefined;
+      }
+    } else {
+      curr = curr[part];
+    }
   }
   return curr;
 }
 
 function resolveScalar(expr: string, ctx: KqlExecutionContext): any {
-  if (ctx.params.has(expr)) return ctx.params.get(expr);
-  return unquote(expr);
+  const s = expr.trim();
+  if (!s) return undefined;
+  if (ctx.params.has(s)) return ctx.params.get(s);
+  if (
+    (s.startsWith('"') && s.endsWith('"')) ||
+    (s.startsWith("'") && s.endsWith("'")) ||
+    (s.startsWith('@"') && s.endsWith('"')) ||
+    (s.startsWith("@'") && s.endsWith("'"))
+  ) {
+    return unquote(s);
+  }
+  if (!isNaN(Number(s))) return Number(s);
+  if (s === 'true') return true;
+  if (s === 'false') return false;
+  if (s === 'null' || s === 'real(null)') return null;
+  // Unquoted identifier not found in row or params -> missing column value
+  return undefined;
 }
 
 function resolveList(expr: string, ctx: KqlExecutionContext): any[] {
@@ -1213,6 +1239,10 @@ function resolveList(expr: string, ctx: KqlExecutionContext): any[] {
   if (trimmed.startsWith('(') && trimmed.endsWith(')')) {
     const inner = trimmed.slice(1, -1).trim();
     if (!inner) return [];
+    if (ctx.params.has(inner)) {
+      const val = ctx.params.get(inner);
+      return Array.isArray(val) ? val : [val];
+    }
     return splitByTopLevelCommas(inner).map(item => unquote(item));
   }
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {

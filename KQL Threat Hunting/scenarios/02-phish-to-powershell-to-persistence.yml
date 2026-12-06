@@ -66,3 +66,82 @@ steps:
     parent: "powershell.exe"
     command: 'schtasks.exe /create /tn "SystemHealthMonitor" /tr "C:\\Users\\Public\\update.exe" /sc onlogon /f'
 
+  # Step 6: Defender Antivirus exclusion added in registry
+  - at: "+00:35"
+    actor: "WORKSTATION-01"
+    user: "finance_user@contoso.test"
+    action: defender_exclusion
+    table: DeviceRegistryEvents
+    attack: T1562.001
+    details:
+      registryKey: 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths'
+      registryValueName: 'C:\Users\Public'
+      registryValueData: "0"
+
+  # Step 7: LSASS memory access via procdump
+  - at: "+00:40"
+    actor: "WORKSTATION-01"
+    user: "finance_user@contoso.test"
+    action: lsass_access
+    table: DeviceEvents
+    attack: T1003.001
+    process: "procdump.exe"
+
+  # Step 8: Windows Security event log cleared via wevtutil
+  - at: "+00:45"
+    actor: "WORKSTATION-01"
+    user: "finance_user@contoso.test"
+    action: event_log_cleared
+    table: DeviceEvents
+    attack: T1070.001
+
+  # Step 9: New Windows service installed pointing to untrusted path
+  - at: "+00:50"
+    actor: "WORKSTATION-01"
+    user: "finance_user@contoso.test"
+    action: service_installed
+    table: DeviceEvents
+    attack: T1543.003
+
+  # Step 10: WMI Event Subscription persistence created
+  - at: "+00:55"
+    actor: "WORKSTATION-01"
+    user: "finance_user@contoso.test"
+    action: wmi_persistence
+    table: DeviceEvents
+    attack: T1546.003
+
+  # Step 11: Remote service PsExec-like execution spawned by services.exe
+  - at: "+01:05"
+    actor: "WORKSTATION-01"
+    user: "finance_user@contoso.test"
+    action: psexec_exec
+    table: DeviceProcessEvents
+    attack: T1569.002
+    process: "psexesvc.exe"
+    parent: "services.exe"
+    command: "psexesvc.exe"
+
+  # Step 12: SMB admin share fan-out across 6 internal hosts
+  - at: "+01:15"
+    actor: "WORKSTATION-01"
+    user: "finance_user@contoso.test"
+    action: smb_fanout
+    targets: 6
+    table: DeviceNetworkEvents
+    attack: T1021.002
+    process: "powershell.exe"
+
+  # Step 13: Periodic C2 beaconing (18 callbacks at 60s intervals)
+  - at: "+01:30"
+    actor: "WORKSTATION-01"
+    user: "finance_user@contoso.test"
+    action: c2_beaconing
+    targets: 18
+    table: DeviceNetworkEvents
+    attack: T1071
+    process: "svchost_update.exe"
+    details:
+      remoteIp: "203.0.113.88"
+      remotePort: 8443
+

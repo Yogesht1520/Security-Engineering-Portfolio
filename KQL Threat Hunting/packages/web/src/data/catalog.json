@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "generated": "2026-12-06T14:20:21.311Z",
+  "generated": "2026-12-06T15:28:55.875Z",
   "attackVersion": "v17",
   "stats": {
     "huntCount": 30,
@@ -1971,6 +1971,91 @@
             "application": "Microsoft Exchange Online",
             "ruleParameters": "ForwardTo: attacker@evil.example; DeleteMessage: true"
           }
+        },
+        {
+          "at": "+02:30",
+          "actor": "198.51.100.99",
+          "action": "tor_signin",
+          "user": "user029@contoso.test",
+          "table": "SigninLogs",
+          "attack": "T1090"
+        },
+        {
+          "at": "+02:40",
+          "actor": "203.0.113.71",
+          "action": "legacy_auth",
+          "user": "user022@contoso.test",
+          "table": "SigninLogs",
+          "attack": "T1078"
+        },
+        {
+          "at": "+03:00",
+          "actor": "203.0.113.66",
+          "action": "brute_force",
+          "user": "user042@contoso.test",
+          "targets": 12,
+          "table": "SigninLogs",
+          "attack": "T1110"
+        },
+        {
+          "at": "+03:30",
+          "actor": "203.0.113.84",
+          "action": "mfa_fatigue",
+          "user": "user033@contoso.test",
+          "targets": 4,
+          "table": "SigninLogs",
+          "attack": "T1621"
+        },
+        {
+          "at": "+03:50",
+          "actor": "203.0.113.50",
+          "action": "oauth_consent",
+          "user": "user017@contoso.test",
+          "table": "AuditLogs",
+          "attack": "T1528",
+          "details": {
+            "appName": "MailSyncPro"
+          }
+        },
+        {
+          "at": "+04:05",
+          "actor": "admin01@contoso.test",
+          "action": "privileged_role",
+          "user": "user017@contoso.test",
+          "table": "AuditLogs",
+          "attack": "T1098.003",
+          "details": {
+            "roleName": "Global Administrator"
+          }
+        },
+        {
+          "at": "+04:15",
+          "actor": "billing@attacker.example",
+          "action": "risky_attachment",
+          "user": "user017@contoso.test",
+          "table": "EmailAttachmentInfo",
+          "attack": "T1566.001",
+          "details": {
+            "fileName": "Invoice_Q4_2026.iso",
+            "fileType": "iso"
+          }
+        },
+        {
+          "at": "+04:20",
+          "actor": "198.51.100.27",
+          "action": "phish_click",
+          "user": "user017@contoso.test",
+          "table": "UrlClickEvents",
+          "attack": "T1566.002"
+        },
+        {
+          "at": "+04:35",
+          "actor": "198.51.100.25",
+          "action": "rdp_fanout",
+          "user": "user017@contoso.test",
+          "targets": 5,
+          "table": "DeviceLogonEvents",
+          "attack": "T1021.001"
         }
       ]
     },
@@ -2046,6 +2131,87 @@
           "process": "schtasks.exe",
           "parent": "powershell.exe",
           "command": "schtasks.exe /create /tn \"SystemHealthMonitor\" /tr \"C:\\\\Users\\\\Public\\\\update.exe\" /sc onlogon /f"
+        },
+        {
+          "at": "+00:35",
+          "actor": "WORKSTATION-01",
+          "user": "finance_user@contoso.test",
+          "action": "defender_exclusion",
+          "table": "DeviceRegistryEvents",
+          "attack": "T1562.001",
+          "details": {
+            "registryKey": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Paths",
+            "registryValueName": "C:\\Users\\Public",
+            "registryValueData": "0"
+          }
+        },
+        {
+          "at": "+00:40",
+          "actor": "WORKSTATION-01",
+          "user": "finance_user@contoso.test",
+          "action": "lsass_access",
+          "table": "DeviceEvents",
+          "attack": "T1003.001",
+          "process": "procdump.exe"
+        },
+        {
+          "at": "+00:45",
+          "actor": "WORKSTATION-01",
+          "user": "finance_user@contoso.test",
+          "action": "event_log_cleared",
+          "table": "DeviceEvents",
+          "attack": "T1070.001"
+        },
+        {
+          "at": "+00:50",
+          "actor": "WORKSTATION-01",
+          "user": "finance_user@contoso.test",
+          "action": "service_installed",
+          "table": "DeviceEvents",
+          "attack": "T1543.003"
+        },
+        {
+          "at": "+00:55",
+          "actor": "WORKSTATION-01",
+          "user": "finance_user@contoso.test",
+          "action": "wmi_persistence",
+          "table": "DeviceEvents",
+          "attack": "T1546.003"
+        },
+        {
+          "at": "+01:05",
+          "actor": "WORKSTATION-01",
+          "user": "finance_user@contoso.test",
+          "action": "psexec_exec",
+          "table": "DeviceProcessEvents",
+          "attack": "T1569.002",
+          "process": "psexesvc.exe",
+          "parent": "services.exe",
+          "command": "psexesvc.exe"
+        },
+        {
+          "at": "+01:15",
+          "actor": "WORKSTATION-01",
+          "user": "finance_user@contoso.test",
+          "action": "smb_fanout",
+          "targets": 6,
+          "table": "DeviceNetworkEvents",
+          "attack": "T1021.002",
+          "process": "powershell.exe"
+        },
+        {
+          "at": "+01:30",
+          "actor": "WORKSTATION-01",
+          "user": "finance_user@contoso.test",
+          "action": "c2_beaconing",
+          "targets": 18,
+          "table": "DeviceNetworkEvents",
+          "attack": "T1071",
+          "process": "svchost_update.exe",
+          "details": {
+            "remoteIp": "203.0.113.88",
+            "remotePort": 8443
+          }
         }
       ]
     },
@@ -2110,6 +2276,25 @@
           "process": "bcdedit.exe",
           "parent": "cmd.exe",
           "command": "bcdedit.exe /set {default} recoveryenabled No"
+        },
+        {
+          "at": "+01:25",
+          "actor": "192.0.2.77",
+          "user": "admin_user@contoso.test",
+          "action": "azure_deletion_burst",
+          "targets": 4,
+          "table": "AzureActivity",
+          "attack": "T1485"
+        },
+        {
+          "at": "+01:35",
+          "actor": "DC-SRV-01",
+          "user": "admin_user",
+          "action": "mass_file_rename",
+          "targets": 25,
+          "table": "DeviceFileEvents",
+          "attack": "T1486",
+          "process": "svchost_update.exe"
         }
       ]
     }

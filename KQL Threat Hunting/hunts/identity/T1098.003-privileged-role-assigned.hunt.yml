@@ -44,7 +44,10 @@ references:
 tests:
   - dataset: scenario-01
     expect:
-      min_rows: 0
+      min_rows: 1
+      contains:
+        RoleName: Global Administrator
+        TargetUser: user017@contoso.test
   - dataset: baseline
     expect:
       max_rows: 0

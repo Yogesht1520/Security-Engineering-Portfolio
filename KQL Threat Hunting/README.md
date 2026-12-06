@@ -4,8 +4,9 @@
 > Authored by **Yogesh Thakur** · Status: **Active Development — Kusto Integration Hardening**
 
 [![CI Status](https://img.shields.io/badge/Static%20%26%20Synthetic%20CI-passing-brightgreen)]()
-[![Synthetic Validation](https://img.shields.io/badge/Synthetic%20Validation-60%20%2F%2060-blue)]()
-[![Kusto Emulator](https://img.shields.io/badge/Kusto%20Emulator-60%20%2F%2060%20(Local%20Verified)-purple)]()
+[![Positive Attack Assertions](https://img.shields.io/badge/Positive%20Attack%20Tests-30%20%2F%2030%20(min__rows%20%E2%89%A5%201)-blue)]()
+[![Benign Baseline Assertions](https://img.shields.io/badge/Benign%20Baseline%20Tests-30%20%2F%2030%20(0%20FP)-blue)]()
+[![Kusto Emulator](https://img.shields.io/badge/Kusto%20Emulator-60%20%2F%2060%20Verified-purple)]()
 [![Tenant Validation](https://img.shields.io/badge/Live%20Tenant%20Validation-Not%20Yet%20Demonstrated-lightgrey)]()
 [![Web Console](https://img.shields.io/badge/Web%20Console-React%2018%20%2B%20Tailwind-blue)]()
 [![Lab Mode](https://img.shields.io/badge/Lab%20Runtime-Kusto%20Emulator%20%2B%20Fastify-purple)]()

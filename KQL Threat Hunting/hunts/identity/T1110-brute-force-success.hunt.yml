@@ -53,7 +53,10 @@ references:
 tests:
   - dataset: scenario-01
     expect:
-      min_rows: 0
+      min_rows: 1
+      contains:
+        UserPrincipalName: user042@contoso.test
+        SuccessIP: "203.0.113.66"
   - dataset: baseline
     expect:
       max_rows: 0

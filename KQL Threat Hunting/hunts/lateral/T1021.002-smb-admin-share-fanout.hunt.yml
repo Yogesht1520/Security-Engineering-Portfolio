@@ -49,7 +49,10 @@ references:
 tests:
   - dataset: scenario-02
     expect:
-      min_rows: 0
+      min_rows: 1
+      contains:
+        InitiatingProcessFileName: powershell.exe
+        SourceDevice: WORKSTATION-01.corp.contoso.test
   - dataset: baseline
     expect:
       max_rows: 0

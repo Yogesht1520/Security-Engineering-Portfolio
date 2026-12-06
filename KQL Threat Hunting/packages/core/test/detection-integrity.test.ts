@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs';
+import YAML from 'yaml';
 import { evaluateKqlQuery } from '../src/kql-evaluator.js';
 import { evaluateAssertions, runQueryInKustoEmulator, shiftDatasetTimestampsToRecent } from '../src/test-runner.js';
 import { loadTableSchemas } from '../src/schema-loader.js';
@@ -584,6 +585,43 @@ describe('Detection Integrity & Mutation Testing', () => {
       steps: []
     });
     expect(evaluateKqlQuery(query, baselineDs).length).toBe(0);
+  });
+
+  it('P0 Coverage Gate: all 30 hunts have non-vacuous positive attack assertions (min_rows >= 1) and baseline suppression (max_rows: 0)', () => {
+    const huntsDir = path.join(rootDir, 'hunts');
+    const huntYamlFiles: string[] = [];
+
+    function walk(dir: string) {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.hunt.yml')) huntYamlFiles.push(full);
+      }
+    }
+    walk(huntsDir);
+
+    expect(huntYamlFiles.length).toBe(30);
+
+    for (const file of huntYamlFiles) {
+      const hunt = YAML.parse(fs.readFileSync(file, 'utf8'));
+      const tests = (hunt.tests || []) as Array<{ dataset: string; expect: { min_rows?: number; max_rows?: number; contains?: Record<string, any> } }>;
+
+      const attackTests = tests.filter(t => t.dataset !== 'baseline');
+      const baselineTests = tests.filter(t => t.dataset === 'baseline');
+
+      expect(attackTests.length, `${hunt.id} missing attack test`).toBeGreaterThanOrEqual(1);
+      expect(baselineTests.length, `${hunt.id} missing baseline test`).toBeGreaterThanOrEqual(1);
+
+      for (const at of attackTests) {
+        expect(at.expect.min_rows, `${hunt.id} has vacuous min_rows`).toBeGreaterThanOrEqual(1);
+        expect(at.expect.contains, `${hunt.id} missing contains assertion`).toBeDefined();
+        expect(Object.keys(at.expect.contains || {}).length, `${hunt.id} empty contains`).toBeGreaterThanOrEqual(1);
+      }
+
+      for (const bt of baselineTests) {
+        expect(bt.expect.max_rows, `${hunt.id} baseline must enforce max_rows: 0`).toBe(0);
+      }
+    }
   });
 });
 

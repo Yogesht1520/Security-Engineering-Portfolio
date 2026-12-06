@@ -43,7 +43,10 @@ references:
 tests:
   - dataset: scenario-02
     expect:
-      min_rows: 0
+      min_rows: 1
+      contains:
+        TargetProcess: lsass.exe
+        InitiatingProcessFileName: procdump.exe
   - dataset: baseline
     expect:
       max_rows: 0

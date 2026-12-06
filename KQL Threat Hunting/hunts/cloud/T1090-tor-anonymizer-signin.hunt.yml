@@ -48,7 +48,10 @@ references:
 tests:
   - dataset: scenario-01
     expect:
-      min_rows: 0
+      min_rows: 1
+      contains:
+        IPAddress: "198.51.100.99"
+        RiskDetail: anonymousIp
   - dataset: baseline
     expect:
       max_rows: 0

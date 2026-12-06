@@ -44,7 +44,10 @@ references:
 tests:
   - dataset: scenario-02
     expect:
-      min_rows: 0
+      min_rows: 1
+      contains:
+        ServiceName: UpdaterSvc
+        ServiceBinary: update.exe
   - dataset: baseline
     expect:
       max_rows: 0

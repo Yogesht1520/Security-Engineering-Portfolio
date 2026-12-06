@@ -52,7 +52,10 @@ references:
 tests:
   - dataset: scenario-03
     expect:
-      min_rows: 0
+      min_rows: 1
+      contains:
+        DeviceName: DC-SRV-01.corp.contoso.test
+        InitiatingProcessFileName: svchost_update.exe
   - dataset: baseline
     expect:
       max_rows: 0

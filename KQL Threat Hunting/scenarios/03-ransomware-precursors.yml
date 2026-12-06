@@ -55,3 +55,22 @@ steps:
     parent: "cmd.exe"
     command: "bcdedit.exe /set {default} recoveryenabled No"
 
+  # Step 5: Azure resource deletion burst (4 VM deletions)
+  - at: "+01:25"
+    actor: "192.0.2.77"
+    user: "admin_user@contoso.test"
+    action: azure_deletion_burst
+    targets: 4
+    table: AzureActivity
+    attack: T1485
+
+  # Step 6: Mass file rename burst (25 .docx -> .docx.locked)
+  - at: "+01:35"
+    actor: "DC-SRV-01"
+    user: "admin_user"
+    action: mass_file_rename
+    targets: 25
+    table: DeviceFileEvents
+    attack: T1486
+    process: "svchost_update.exe"
+

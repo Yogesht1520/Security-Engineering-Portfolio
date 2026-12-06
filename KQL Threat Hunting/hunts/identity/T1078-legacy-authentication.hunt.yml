@@ -43,7 +43,9 @@ references:
 tests:
   - dataset: scenario-01
     expect:
-      min_rows: 0
+      min_rows: 1
+      contains:
+        UserAgent: BAV2ROPC
   - dataset: baseline
     expect:
       max_rows: 0
