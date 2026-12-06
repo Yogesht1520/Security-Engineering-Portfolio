@@ -141,15 +141,21 @@ export function TopBar({ onOpenSearch, platformFilter, onSetPlatformFilter, labS
           {labStatus === 'online' ? 'Lab: Ready' : 'Lab: Offline'}
         </div>
 
-        {/* Status indicator */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-soc bg-emerald-950/40 border border-emerald-800/50 text-emerald-400 text-xs font-mono">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          CI Passing
-        </div>
+        {/* CI Evidence link */}
+        <a
+          href="https://github.com/Yogesht1520/Security-Engineering-Portfolio/actions/workflows/huntbook-ci.yml"
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-soc bg-soc-raised border border-soc-border text-soc-muted hover:text-white text-xs font-mono transition-colors"
+          title="View HuntBook GitHub Actions CI Runs"
+        >
+          <span className="w-2 h-2 rounded-full bg-blue-400"></span>
+          CI Workflow
+        </a>
 
         {/* GitHub link */}
         <a
-          href="https://github.com/yogesh-thakur"
+          href="https://github.com/Yogesht1520/Security-Engineering-Portfolio"
           target="_blank"
           rel="noreferrer"
           className="p-1.5 rounded-soc text-soc-muted hover:text-white hover:bg-soc-raised transition-colors"

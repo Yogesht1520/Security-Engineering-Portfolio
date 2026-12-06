@@ -44,7 +44,7 @@ export function OverviewScreen({ data, onSelectHunt, onNavigateToCatalog, onNavi
           onClick={onNavigateToCatalog}
           className="px-3.5 py-2 rounded-soc bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs flex items-center gap-1.5 transition-colors shadow-lg shadow-blue-600/20"
         >
-          <span>Explore All 20 Hunts</span>
+          <span>Explore All {data.stats.huntCount} Hunts</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>
@@ -53,13 +53,13 @@ export function OverviewScreen({ data, onSelectHunt, onNavigateToCatalog, onNavi
       <div className="grid grid-cols-4 gap-4">
         <div className="p-4 rounded-soc bg-soc-surface border border-soc-border">
           <div className="flex items-center justify-between text-soc-muted">
-            <span className="text-xs font-medium">Production Hunts</span>
+            <span className="text-xs font-medium">Detection Hunts</span>
             <Terminal className="w-4 h-4 text-blue-400" />
           </div>
           <div className="mt-2 text-2xl font-bold font-mono text-white">{data.stats.huntCount}</div>
           <div className="mt-1 text-[11px] text-emerald-400 flex items-center gap-1">
             <CheckCircle2 className="w-3 h-3" />
-            <span>100% CI Tested</span>
+            <span>Schema & Synthetic CI</span>
           </div>
         </div>
 
