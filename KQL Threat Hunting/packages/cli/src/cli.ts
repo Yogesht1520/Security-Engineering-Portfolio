@@ -369,7 +369,7 @@ program
     console.log(`  Hunts Evaluated:            ${totalHunts}`);
     console.log(`  Positive Attack Assertions: ${attackPassed}/${attackTotal} passed`);
     console.log(`  Benign Baseline Assertions: ${baselinePassed}/${baselineTotal} passed`);
-    console.log(`  Real Kusto Executions:      ${kustoExecutions}/${totalTests}`);
+    console.log(`  Standard Kusto Executions:  ${kustoExecutions}/${totalTests}`);
     if (baselineTableCounts) {
       console.log('  Benign Events Per Table:');
       for (const [tbl, cnt] of Object.entries(baselineTableCounts).sort()) {
@@ -546,7 +546,9 @@ program
               standardAssertions: isOnline ? 'kusto-emulator' : 'in-memory-kql-interpreter',
               thresholdBoundary: isOnline ? 'kusto-emulator' : 'in-memory-kql-interpreter',
               multiSeedBaseline: isOnline
-                ? 'hybrid (in-memory-kql-interpreter + kusto-emulator critical subset)'
+                ? options.fullKustoSeeds
+                  ? 'hybrid (in-memory-kql-interpreter + kusto-emulator full 30-hunt x 5-seed suite)'
+                  : 'hybrid (in-memory-kql-interpreter + kusto-emulator critical subset)'
                 : 'in-memory-kql-interpreter'
             },
             baselineSeed: 1337,
@@ -585,7 +587,8 @@ program
         ),
         'utf8'
       );
-      console.log(pc.dim(`\n📄 Wrote validation report -> ${path.relative(rootDir, reportPath)}`));
+      console.log(pc.bold(`\nTotal Real Kusto Executions: ${kustoExecutions}`));
+      console.log(pc.dim(`📄 Wrote validation report -> ${path.relative(rootDir, reportPath)}`));
     }
 
     if (passedTests < totalTests || thresholdFailed > 0 || multiSeedFailed > 0) {

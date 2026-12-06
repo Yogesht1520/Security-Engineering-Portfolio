@@ -10,78 +10,35 @@ import {
 } from 'lucide-react';
 import type { CatalogHunt } from '../types/index.js';
 import { ValidationBadge } from '../components/Badges.js';
+import {
+  deriveValidationStates,
+  type LiveCiJob,
+  type LiveCiRun,
+  type PerHuntOutcome,
+  type ValidationReportV2
+} from './validationStatus.js';
 
 interface ValidationScreenProps {
   hunts: CatalogHunt[];
   onSelectHunt: (hunt: CatalogHunt) => void;
-}
-
-interface PerHuntOutcome {
-  huntId: string;
-  positive: { passed: boolean; matchedRows: number; engine: string; durationMs: number } | null;
-  benign: { passed: boolean; matchedRows: number; engine: string; durationMs: number } | null;
-}
-
-interface MultiSeedResult {
-  seed: number;
-  engine: 'kusto-emulator' | 'in-memory-kql-interpreter';
-  huntsChecked: number;
-  falsePositives: number;
-  passed: boolean;
-}
-
-interface ThresholdResult {
-  huntId: string;
-  caseName: string;
-  expectedRows: number;
-  actualRows: number;
-  passed: boolean;
-  engine: string;
-}
-
-interface ValidationReportV2 {
-  commitSha: string;
-  workflowRunUrl: string | null;
-  executedAt: string;
-  versions?: { generatorVersion: string; scenarioVersion: string; cliVersion: string };
-  validationEnvironment?: { engine: string; nodeVersion: string; platform: string };
-  enginesByCategory?: {
-    standardAssertions: string;
-    thresholdBoundary: string;
-    multiSeedBaseline: string;
+  initialState?: {
+    report: ValidationReportV2 | null;
+    reportStatus: 'loading' | 'loaded' | 'unavailable';
+    liveCi: LiveCiRun | null;
+    ciJobs: LiveCiJob[] | null;
   };
-  summary?: {
-    huntsEvaluated: number;
-    standardAssertions: {
-      totalAssertions: number;
-      passedAssertions: number;
-      failedAssertions: number;
-      positiveAttackAssertions: { passed: number; total: number };
-      benignBaselineAssertions: { passed: number; total: number };
-    };
-    thresholdBoundary?: { totalCases: number; passedCases: number; failedCases: number };
-    multiSeedBaseline?: { totalRuns: number; passedRuns: number; failedRuns: number };
-  };
-  perHuntResults?: PerHuntOutcome[];
-  thresholdBoundaryResults?: ThresholdResult[];
-  multiSeedResults?: MultiSeedResult[];
 }
 
-interface LiveCiRun {
-  id: number;
-  head_sha: string;
-  html_url: string;
-  updated_at: string;
-  conclusion: string | null;
-  status: string;
-}
-
-export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps) {
-  const [report, setReport] = useState<ValidationReportV2 | null>(null);
-  const [reportStatus, setReportStatus] = useState<'loading' | 'loaded' | 'unavailable'>('loading');
-  const [liveCi, setLiveCi] = useState<LiveCiRun | null>(null);
+export function ValidationScreen({ hunts, onSelectHunt, initialState }: ValidationScreenProps) {
+  const [report, setReport] = useState<ValidationReportV2 | null>(initialState?.report ?? null);
+  const [reportStatus, setReportStatus] = useState<'loading' | 'loaded' | 'unavailable'>(
+    initialState?.reportStatus ?? 'loading'
+  );
+  const [liveCi, setLiveCi] = useState<LiveCiRun | null>(initialState?.liveCi ?? null);
+  const [ciJobs, setCiJobs] = useState<LiveCiJob[] | null>(initialState?.ciJobs ?? null);
 
   useEffect(() => {
+    if (initialState) return;
     let cancelled = false;
 
     fetch('./validation-report.json')
@@ -100,13 +57,27 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
       });
 
     fetch(
-      'https://api.github.com/repos/Yogesht1520/Security-Engineering-Portfolio/actions/workflows/huntbook-ci.yml/runs?per_page=1&status=completed'
+      'https://api.github.com/repos/Yogesht1520/Security-Engineering-Portfolio/actions/workflows/huntbook-ci.yml/runs?per_page=1'
     )
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('ci fetch failed'))))
-      .then((payload) => {
-        const latest = payload?.workflow_runs?.[0];
+      .then(async (payload) => {
+        const latest: LiveCiRun | undefined = payload?.workflow_runs?.[0];
         if (!cancelled && latest) {
           setLiveCi(latest);
+          try {
+            const jobsUrl =
+              latest.jobs_url ||
+              `https://api.github.com/repos/Yogesht1520/Security-Engineering-Portfolio/actions/runs/${latest.id}/jobs`;
+            const jobsRes = await fetch(jobsUrl);
+            if (jobsRes.ok) {
+              const jobsPayload = await jobsRes.json();
+              if (!cancelled) {
+                setCiJobs(jobsPayload?.jobs || []);
+              }
+            }
+          } catch {
+            // Optional job breakdown fetch; leave ciJobs null if unavailable
+          }
         }
       })
       .catch(() => {
@@ -116,10 +87,14 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialState]);
 
-  const isStale =
-    Boolean(report && liveCi?.head_sha && report.commitSha && report.commitSha !== liveCi.head_sha);
+  const {
+    reportEvidenceStatus,
+    workflowStatus,
+    kustoIntegrationStatus,
+    overallHealthy
+  } = deriveValidationStates(report, liveCi, ciJobs);
 
   const perHuntById = new Map<string, PerHuntOutcome>();
   for (const item of report?.perHuntResults || []) {
@@ -136,14 +111,30 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
   const std = report?.summary?.standardAssertions;
   const thresh = report?.summary?.thresholdBoundary;
 
+  const badgeClass = (state: string) => {
+    if (state === 'passed' || state === 'success') return 'text-emerald-400 border-emerald-700/60 bg-emerald-950/30';
+    if (state === 'failed' || state === 'failure') return 'text-red-400 border-red-700/60 bg-red-950/30';
+    if (state === 'stale' || state === 'in_progress') return 'text-amber-400 border-amber-700/60 bg-amber-950/30';
+    return 'text-slate-300 border-soc-border bg-soc-raised/60';
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Top Banner */}
       <div className="p-5 rounded-soc bg-soc-surface border border-soc-border space-y-2">
-        <h1 className="text-base font-bold text-white flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span>Detection Engineering Validation & Health Status</span>
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-base font-bold text-white flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <span>Detection Engineering Validation & Health Status</span>
+          </h1>
+          <span className={`px-2.5 py-1 rounded-soc border text-[11px] font-mono ${badgeClass(overallHealthy ? 'success' : workflowStatus === 'failure' || kustoIntegrationStatus === 'failure' || reportEvidenceStatus === 'failed' ? 'failure' : 'unavailable')}`}>
+            {overallHealthy
+              ? 'Pipeline & Evidence Healthy'
+              : workflowStatus === 'failure' || kustoIntegrationStatus === 'failure'
+              ? 'CI Pipeline Failed'
+              : 'Verification Incomplete / Unconfirmed'}
+          </span>
+        </div>
         <p className="text-xs text-soc-muted">
           Every hunt in HuntBook is verified against an objective test contract before deployment. We enforce the <strong>Honesty Rule</strong>: a query is never labeled above its actual validation level.
         </p>
@@ -210,6 +201,30 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
           )}
         </div>
 
+        {/* Distinct Pipeline vs Evidence State Pills */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono">
+          <div className={`p-2.5 rounded-soc border ${badgeClass(reportEvidenceStatus)}`}>
+            Report Evidence: <strong>{reportEvidenceStatus.toUpperCase()}</strong>
+          </div>
+          <div className={`p-2.5 rounded-soc border ${badgeClass(workflowStatus)}`}>
+            CI Workflow: <strong>{workflowStatus.toUpperCase()}</strong>
+          </div>
+          <div className={`p-2.5 rounded-soc border ${badgeClass(kustoIntegrationStatus)}`}>
+            Kusto Integration Job: <strong>{kustoIntegrationStatus.toUpperCase()}</strong>
+          </div>
+        </div>
+
+        {(workflowStatus === 'failure' || kustoIntegrationStatus === 'failure') && (
+          <div className="p-3 rounded-soc border border-red-700/60 bg-red-950/30 text-xs text-red-200 flex items-start gap-2">
+            <XCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <div>
+              <strong>Latest CI workflow failed.</strong> Even if bundled synthetic assertions passed, the overall validation pipeline did not succeed (
+              <code className="font-mono">workflowStatus={workflowStatus}</code>,{' '}
+              <code className="font-mono">kustoIntegrationStatus={kustoIntegrationStatus}</code>). Inspect the GitHub Actions run before treating this build as validated.
+            </div>
+          </div>
+        )}
+
         {reportStatus === 'unavailable' && (
           <div className="p-3 rounded-soc border border-amber-700/60 bg-amber-950/30 text-xs text-amber-200 flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -223,12 +238,12 @@ export function ValidationScreen({ hunts, onSelectHunt }: ValidationScreenProps)
           </div>
         )}
 
-        {isStale && report && liveCi && (
+        {reportEvidenceStatus === 'stale' && report && liveCi && (
           <div className="p-3 rounded-soc border border-amber-700/60 bg-amber-950/30 text-xs text-amber-200 flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div>
               <strong>Stale validation report:</strong> bundled evidence is from commit{' '}
-              <code className="font-mono">{report.commitSha.slice(0, 7)}</code>, whereas latest completed CI ran on{' '}
+              <code className="font-mono">{report.commitSha.slice(0, 7)}</code>, whereas latest CI ran on{' '}
               <code className="font-mono">{liveCi.head_sha.slice(0, 7)}</code>.
             </div>
           </div>
