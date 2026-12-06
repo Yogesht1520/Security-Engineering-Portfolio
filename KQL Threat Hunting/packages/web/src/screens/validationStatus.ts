@@ -76,14 +76,20 @@ export interface DerivedValidationState {
   overallHealthy: boolean;
 }
 
+const isNonNegInt = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
+const isPosInt = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+
 export function isReportComplete(
   report: ValidationReportV2 | null,
   expectedHuntIds?: string[]
 ): boolean {
   if (!report) return false;
 
-  // 1. Valid commit SHA
-  if (typeof report.commitSha !== 'string' || report.commitSha.trim().length < 7 || report.commitSha === 'unknown') {
+  // 1. Valid hexadecimal commit SHA (7..40 hex chars)
+  if (typeof report.commitSha !== 'string' || !/^[a-f0-9]{7,40}$/i.test(report.commitSha.trim())) {
     return false;
   }
 
@@ -92,65 +98,94 @@ export function isReportComplete(
     return false;
   }
 
-  // 3. Standard assertion totals and internally consistent counts
+  // 3. Standard assertion totals and internally consistent safe-integer counts
   const std = report.summary?.standardAssertions;
   if (
     !std ||
-    typeof std.totalAssertions !== 'number' ||
-    typeof std.passedAssertions !== 'number' ||
-    typeof std.failedAssertions !== 'number' ||
-    std.totalAssertions <= 0 ||
-    std.passedAssertions < 0 ||
-    std.failedAssertions < 0 ||
+    !isPosInt(std.totalAssertions) ||
+    !isNonNegInt(std.passedAssertions) ||
+    !isNonNegInt(std.failedAssertions) ||
     std.passedAssertions + std.failedAssertions !== std.totalAssertions
   ) {
     return false;
   }
+  const pos = std.positiveAttackAssertions;
+  const ben = std.benignBaselineAssertions;
   if (
-    !std.positiveAttackAssertions ||
-    !std.benignBaselineAssertions ||
-    std.positiveAttackAssertions.total + std.benignBaselineAssertions.total !== std.totalAssertions ||
-    std.positiveAttackAssertions.passed + std.benignBaselineAssertions.passed !== std.passedAssertions
+    !pos ||
+    !ben ||
+    !isNonNegInt(pos.passed) ||
+    !isNonNegInt(pos.total) ||
+    !isNonNegInt(ben.passed) ||
+    !isNonNegInt(ben.total) ||
+    pos.passed > pos.total ||
+    ben.passed > ben.total ||
+    pos.total + ben.total !== std.totalAssertions ||
+    pos.passed + ben.passed !== std.passedAssertions
   ) {
     return false;
   }
 
-  // 4. Threshold-boundary evidence
+  // 4. Threshold-boundary evidence & array cross-check
   const thresh = report.summary?.thresholdBoundary;
   if (
     !thresh ||
-    typeof thresh.totalCases !== 'number' ||
-    typeof thresh.passedCases !== 'number' ||
-    typeof thresh.failedCases !== 'number' ||
-    thresh.totalCases <= 0 ||
-    thresh.passedCases < 0 ||
-    thresh.failedCases < 0 ||
+    !isPosInt(thresh.totalCases) ||
+    !isNonNegInt(thresh.passedCases) ||
+    !isNonNegInt(thresh.failedCases) ||
     thresh.passedCases + thresh.failedCases !== thresh.totalCases
   ) {
     return false;
   }
+  if (!Array.isArray(report.thresholdBoundaryResults) || report.thresholdBoundaryResults.length !== thresh.totalCases) {
+    return false;
+  }
+  let threshArrPassed = 0;
+  for (const tc of report.thresholdBoundaryResults) {
+    if (!tc || typeof tc.huntId !== 'string' || typeof tc.passed !== 'boolean') {
+      return false;
+    }
+    if (tc.passed) threshArrPassed++;
+  }
+  if (threshArrPassed !== thresh.passedCases) {
+    return false;
+  }
 
-  // 5. Multi-seed evidence
+  // 5. Multi-seed evidence & array cross-check
   const seeds = report.summary?.multiSeedBaseline;
   if (
     !seeds ||
-    typeof seeds.totalRuns !== 'number' ||
-    typeof seeds.passedRuns !== 'number' ||
-    typeof seeds.failedRuns !== 'number' ||
-    seeds.totalRuns <= 0 ||
-    seeds.passedRuns < 0 ||
-    seeds.failedRuns < 0 ||
+    !isPosInt(seeds.totalRuns) ||
+    !isNonNegInt(seeds.passedRuns) ||
+    !isNonNegInt(seeds.failedRuns) ||
     seeds.passedRuns + seeds.failedRuns !== seeds.totalRuns
   ) {
     return false;
   }
-
-  // 6 & 7. Per-hunt results cover expected hunt inventory and each has both positive and benign outcomes
-  const perHunt = report.perHuntResults;
-  if (!Array.isArray(perHunt) || perHunt.length === 0) {
+  if (!Array.isArray(report.multiSeedResults) || report.multiSeedResults.length !== seeds.totalRuns) {
     return false;
   }
-  if (typeof report.summary?.huntsEvaluated !== 'number' || perHunt.length < report.summary.huntsEvaluated) {
+  let seedArrPassed = 0;
+  for (const sr of report.multiSeedResults) {
+    if (
+      !sr ||
+      !isPosInt(sr.seed) ||
+      !isPosInt(sr.huntsChecked) ||
+      !isNonNegInt(sr.falsePositives) ||
+      typeof sr.passed !== 'boolean'
+    ) {
+      return false;
+    }
+    if (sr.passed) seedArrPassed++;
+  }
+  if (seedArrPassed !== seeds.passedRuns) {
+    return false;
+  }
+
+  // 6 & 7. Positive integer huntsEvaluated, no duplicate huntIds, exact inventory coverage, and both positive+benign outcomes
+  const huntsEvaluated = report.summary?.huntsEvaluated;
+  const perHunt = report.perHuntResults;
+  if (!isPosInt(huntsEvaluated) || !Array.isArray(perHunt) || perHunt.length !== huntsEvaluated) {
     return false;
   }
 
@@ -159,6 +194,8 @@ export function isReportComplete(
     if (
       !entry ||
       typeof entry.huntId !== 'string' ||
+      entry.huntId.trim().length === 0 ||
+      byId.has(entry.huntId) ||
       !entry.positive ||
       typeof entry.positive.passed !== 'boolean' ||
       !entry.benign ||
@@ -170,6 +207,7 @@ export function isReportComplete(
   }
 
   if (expectedHuntIds && expectedHuntIds.length > 0) {
+    if (byId.size !== expectedHuntIds.length) return false;
     for (const id of expectedHuntIds) {
       if (!byId.has(id)) return false;
     }

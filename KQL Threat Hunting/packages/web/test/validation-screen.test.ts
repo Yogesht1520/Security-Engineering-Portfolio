@@ -49,9 +49,17 @@ const baseReport: ValidationReportV2 = {
       positiveAttackAssertions: { passed: 2, total: 2 },
       benignBaselineAssertions: { passed: 2, total: 2 }
     },
-    thresholdBoundary: { totalCases: 12, passedCases: 12, failedCases: 0 },
-    multiSeedBaseline: { totalRuns: 5, passedRuns: 5, failedRuns: 0 }
+    thresholdBoundary: { totalCases: 2, passedCases: 2, failedCases: 0 },
+    multiSeedBaseline: { totalRuns: 2, passedRuns: 2, failedRuns: 0 }
   },
+  thresholdBoundaryResults: [
+    { huntId: 'HB-C2-001', caseName: 'below_threshold', expectedRows: 0, actualRows: 0, passed: true, engine: 'in-memory-kql-interpreter' },
+    { huntId: 'HB-C2-001', caseName: 'at_threshold', expectedRows: 1, actualRows: 1, passed: true, engine: 'in-memory-kql-interpreter' }
+  ],
+  multiSeedResults: [
+    { seed: 1337, engine: 'in-memory-kql-interpreter', huntsChecked: 2, falsePositives: 0, passed: true },
+    { seed: 2026, engine: 'in-memory-kql-interpreter', huntsChecked: 2, falsePositives: 0, passed: true }
+  ],
   perHuntResults: [
     {
       huntId: 'HB-C2-001',
@@ -229,6 +237,53 @@ describe('ValidationScreen & CI Evidence State Gating', () => {
     const state = deriveValidationStates(inconsistentReport, null, null);
     expect(state.reportEvidenceStatus).toBe('unavailable');
     expect(state.overallHealthy).toBe(false);
+  });
+
+  it('rejects duplicate huntId entries when another hunt is omitted even if huntsEvaluated matches', () => {
+    const duplicateHuntReport: ValidationReportV2 = {
+      ...baseReport,
+      perHuntResults: [
+        baseReport.perHuntResults![0],
+        { ...baseReport.perHuntResults![0] } // Duplicate HB-C2-001, HB-ID-001 omitted
+      ]
+    };
+
+    const state = deriveValidationStates(
+      duplicateHuntReport,
+      null,
+      null,
+      sampleHunts.map((h) => h.id)
+    );
+    expect(state.reportEvidenceStatus).toBe('unavailable');
+    expect(state.overallHealthy).toBe(false);
+  });
+
+  it('rejects non-hex commit SHA, non-integer counts, and mismatched detail arrays', () => {
+    const badSha = deriveValidationStates({ ...baseReport, commitSha: 'not-a-hex-sha!' }, null, null);
+    expect(badSha.reportEvidenceStatus).toBe('unavailable');
+
+    const floatCount = deriveValidationStates(
+      {
+        ...baseReport,
+        summary: {
+          ...baseReport.summary!,
+          huntsEvaluated: 2.5
+        }
+      },
+      null,
+      null
+    );
+    expect(floatCount.reportEvidenceStatus).toBe('unavailable');
+
+    const mismatchedThreshArray = deriveValidationStates(
+      {
+        ...baseReport,
+        thresholdBoundaryResults: [baseReport.thresholdBoundaryResults![0]] // 1 != totalCases 2
+      },
+      null,
+      null
+    );
+    expect(mismatchedThreshArray.reportEvidenceStatus).toBe('unavailable');
   });
 
   it('marks overallHealthy=true only when report, workflow, and Kusto job all succeed on matching commit', () => {
