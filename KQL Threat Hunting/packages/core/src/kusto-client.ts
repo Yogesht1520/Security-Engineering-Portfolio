@@ -72,8 +72,20 @@ export class KustoClient {
     });
   }
 
+  async dropTableIfExists(tableName: string): Promise<void> {
+    await this.executeMgmt(`.drop table ${tableName} ifexists`);
+  }
+
   async createTable(tableName: string, columns: Array<{ name: string; type: string }>): Promise<void> {
-    const colDefs = columns.map(c => `${c.name}:${c.type === 'datetime' ? 'datetime' : c.type === 'dynamic' ? 'dynamic' : 'string'}`).join(', ');
+    const typeMap: Record<string, string> = {
+      datetime: 'datetime',
+      dynamic: 'dynamic',
+      int: 'int',
+      long: 'long',
+      real: 'real',
+      bool: 'bool'
+    };
+    const colDefs = columns.map(c => `${c.name}:${typeMap[c.type] || 'string'}`).join(', ');
     await this.executeMgmt(`.create-merge table ${tableName} (${colDefs})`);
   }
 

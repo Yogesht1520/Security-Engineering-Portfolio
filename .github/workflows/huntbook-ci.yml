@@ -1,13 +1,24 @@
-name: CI
+name: HuntBook Detection-as-Code CI
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'KQL Threat Hunting/**'
+      - '.github/workflows/huntbook-ci.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'KQL Threat Hunting/**'
+      - '.github/workflows/huntbook-ci.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: KQL Threat Hunting
 
 jobs:
   validate:
@@ -28,6 +39,7 @@ jobs:
         with:
           node-version: 22
           cache: 'pnpm'
+          cache-dependency-path: KQL Threat Hunting/pnpm-lock.yaml
 
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
@@ -43,11 +55,14 @@ jobs:
       - name: Run Synthetic Attack & Benign Baseline Test Suite
         run: node packages/cli/dist/cli.js test
 
-      - name: Run Workspace Unit & Exporter Tests
+      - name: Run Workspace Unit, Mutation & Exporter Tests
         run: pnpm test
 
       - name: Build Distribution Catalog & ATT&CK Navigator Layer
-        run: node packages/cli/dist/cli.js build
+        run: |
+          node packages/cli/dist/cli.js build
+          cp dist/catalog.json packages/web/src/data/catalog.json
 
       - name: Build SOC Console Web Application
         run: pnpm --filter @huntbook/web build
+

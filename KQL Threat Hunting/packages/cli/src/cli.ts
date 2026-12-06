@@ -10,6 +10,7 @@ import {
   validateHuntMetadata,
   KustoClient,
   evaluateAssertions,
+  runQueryInKustoEmulator,
   HuntTestCase,
   buildCatalog,
   buildCoverage,
@@ -192,11 +193,12 @@ program
     console.log(pc.bold(pc.cyan('\n🧪 HuntBook Threat Hunting Test Runner\n')));
 
     const rootDir = process.cwd();
+    const tableSchemas = loadTableSchemas(path.resolve(rootDir, 'schemas/tables'));
     const kusto = new KustoClient();
     const isOnline = await kusto.isHealthy();
 
     console.log(
-      `Kusto Local Emulator (:8080): ${isOnline ? pc.green('ONLINE') : pc.yellow('OFFLINE (using scenario verification)')}`
+      `Kusto Local Emulator (:8080): ${isOnline ? pc.green('ONLINE (ingesting & executing in Kusto)') : pc.yellow('OFFLINE (using in-memory KQL evaluator)')}`
     );
 
     if (!isOnline) {
@@ -254,9 +256,9 @@ program
         let rows: Record<string, any>[] = [];
         const execStartTime = Date.now();
 
+        let targetDataset: Map<string, Record<string, any>[]> | null = null;
         if (t.dataset === 'baseline') {
-          // Generate realistic benign baseline telemetry (50 users, zero attacks)
-          const baselineDataset = generateScenarioDataset({
+          targetDataset = generateScenarioDataset({
             id: 'baseline',
             title: 'Benign Enterprise Baseline Noise',
             seed: 1337,
@@ -267,24 +269,27 @@ program
             },
             steps: []
           });
-
-          // Execute actual KQL query against the benign telemetry
-          rows = evaluateKqlQuery(queryText, baselineDataset);
         } else if (scMap[t.dataset]) {
           const scPath = path.resolve(rootDir, 'scenarios', scMap[t.dataset]);
           const scenario = loadScenarioFromFile(scPath);
-          const dataset = generateScenarioDataset(scenario);
+          targetDataset = generateScenarioDataset(scenario);
+        } else {
+          console.log(pc.red(`✖ FAIL (Unknown dataset '${t.dataset}')`));
+          continue;
+        }
 
-          if (isOnline) {
-            try {
-              rows = await kusto.executeQuery(queryText);
-            } catch {
-              rows = evaluateKqlQuery(queryText, dataset);
-            }
-          } else {
-            // Execute actual KQL query against attack telemetry
-            rows = evaluateKqlQuery(queryText, dataset);
+        if (isOnline) {
+          // Execute directly in Kusto emulator after schema reset + telemetry ingestion (no silent fallback)
+          try {
+            rows = await runQueryInKustoEmulator(kusto, targetDataset, tableSchemas, queryText);
+          } catch (err: any) {
+            const durationMs = Date.now() - execStartTime;
+            console.log(pc.red(`✖ FAIL (Kusto emulator error in ${durationMs}ms)`));
+            console.log(pc.red(`    - ${err?.message || String(err)}`));
+            continue;
           }
+        } else {
+          rows = evaluateKqlQuery(queryText, targetDataset);
         }
 
         const durationMs = Date.now() - execStartTime;

@@ -11,29 +11,49 @@ export interface KqlExecutionContext {
   datasets: Map<string, Record<string, any>[]>;
   params: Map<string, any>;
   subqueries: Map<string, Record<string, any>[]>;
+  referenceNowMs: number;
+}
+
+export interface EvaluateKqlOptions {
+  now?: Date | string;
+}
+
+function computeReferenceNowMs(datasets: Map<string, Record<string, any>[]>, nowOpt?: Date | string): number {
+  if (nowOpt !== undefined) {
+    const parsed = new Date(nowOpt).getTime();
+    if (!isNaN(parsed)) return parsed;
+  }
+
+  let maxTs = -Infinity;
+  for (const rows of datasets.values()) {
+    for (const row of rows) {
+      const rawTs = row.Timestamp ?? row.TimeGenerated;
+      if (rawTs) {
+        const ms = Date.parse(String(rawTs));
+        if (!isNaN(ms) && ms > maxTs) {
+          maxTs = ms;
+        }
+      }
+    }
+  }
+
+  return maxTs > -Infinity ? maxTs : Date.now();
 }
 
 export function evaluateKqlQuery(
   queryText: string,
-  datasets: Map<string, Record<string, any>[]>
+  datasets: Map<string, Record<string, any>[]>,
+  options?: EvaluateKqlOptions
 ): Record<string, any>[] {
   const context: KqlExecutionContext = {
     datasets,
     params: new Map<string, any>(),
-    subqueries: new Map<string, Record<string, any>[]>()
+    subqueries: new Map<string, Record<string, any>[]>(),
+    referenceNowMs: computeReferenceNowMs(datasets, options?.now)
   };
 
-  // 1. Strip single-line comments
-  const lines = queryText
-    .split('\n')
-    .map(line => {
-      const idx = line.indexOf('//');
-      return idx >= 0 ? line.slice(0, idx) : line;
-    })
-    .map(line => line.trim())
-    .filter(line => line.length > 0);
-
-  const cleanText = lines.join(' ');
+  // 1. Strip single-line comments (only outside string literals so URLs like https:// are preserved)
+  const cleanText = stripKqlComments(queryText);
 
   // 2. Parse let statements
   const letRegex = /let\s+([A-Za-z0-9_]+)\s*=\s*([^;]+);/g;
@@ -136,7 +156,7 @@ function executePipeline(pipelineText: string, ctx: KqlExecutionContext): Record
     } else if (firstWord === 'extend') {
       rows = evaluateExtend(rows, rest, ctx, isSerialized);
     } else if (firstWord === 'project') {
-      rows = evaluateProject(rows, rest);
+      rows = evaluateProject(rows, rest, ctx);
     } else if (firstWord === 'summarize') {
       rows = evaluateSummarize(rows, rest, ctx);
       isSerialized = false;
@@ -150,6 +170,8 @@ function executePipeline(pipelineText: string, ctx: KqlExecutionContext): Record
       rows = evaluateJoin(rows, rest, ctx);
     } else if (firstWord === 'mv-expand') {
       rows = evaluateMvExpand(rows, rest);
+    } else {
+      throw new Error(`Unsupported KQL pipeline operator: '${firstWord}'`);
     }
   }
 
@@ -378,13 +400,7 @@ function evaluateCondition(cond: string, row: Record<string, any>, ctx: KqlExecu
 
   const s = stripped.trim();
 
-  // 3. ago(...) partition-pruning / time filtering
-  // In synthetic testing over test datasets, historical scenario timestamps satisfy ago() lookbacks
-  if (s.includes('ago(')) {
-    return true;
-  }
-
-  // 4. not(...)
+  // 3. not(...)
   if (s.startsWith('not(') && s.endsWith(')')) {
     return !evaluateCondition(s.slice(4, -1).trim(), row, ctx);
   }
@@ -436,28 +452,42 @@ function evaluateCondition(cond: string, row: Record<string, any>, ctx: KqlExecu
     return false;
   }
 
-  // 11. has_all
+  // 11. has_all (Kusto whole-term matching)
   if (s.includes(' has_all ')) {
     const [left, right] = s.split(' has_all ').map(x => x.trim());
-    const val = String(getFieldValue(row, left) || '').toLowerCase();
+    const val = String(getFieldValue(row, left) ?? '');
     const list = resolveList(right, ctx);
-    return list.every(item => val.includes(String(item).toLowerCase()));
+    return list.every(item => kustoHasTerm(val, String(item)));
   }
 
-  // 12. has_any
+  // 12. has_any (Kusto whole-term matching)
   if (s.includes(' has_any ')) {
     const [left, right] = s.split(' has_any ').map(x => x.trim());
-    const val = String(getFieldValue(row, left) || '').toLowerCase();
+    const val = String(getFieldValue(row, left) ?? '');
     const list = resolveList(right, ctx);
-    return list.some(item => val.includes(String(item).toLowerCase()));
+    return list.some(item => kustoHasTerm(val, String(item)));
   }
 
-  // 13. has
+  // 13. !has / has (Kusto whole-term matching) and !contains / contains (substring)
+  if (s.includes(' !has ')) {
+    const [left, right] = s.split(' !has ').map(x => x.trim());
+    const val = String(getFieldValue(row, left) ?? '');
+    return !kustoHasTerm(val, unquote(right));
+  }
   if (s.includes(' has ')) {
     const [left, right] = s.split(' has ').map(x => x.trim());
-    const val = String(getFieldValue(row, left) || '').toLowerCase();
-    const target = unquote(right).toLowerCase();
-    return val.includes(target);
+    const val = String(getFieldValue(row, left) ?? '');
+    return kustoHasTerm(val, unquote(right));
+  }
+  if (s.includes(' !contains ')) {
+    const [left, right] = s.split(' !contains ').map(x => x.trim());
+    const val = String(getFieldValue(row, left) ?? '').toLowerCase();
+    return !val.includes(unquote(right).toLowerCase());
+  }
+  if (s.includes(' contains ')) {
+    const [left, right] = s.split(' contains ').map(x => x.trim());
+    const val = String(getFieldValue(row, left) ?? '').toLowerCase();
+    return val.includes(unquote(right).toLowerCase());
   }
 
   // 14. matches regex
@@ -683,21 +713,23 @@ function evaluateScalarExpression(raw: string, row: Record<string, any>, ctx: Kq
   }
 
   // extract(pattern, group, text)
-  const extractMatch = s.match(/^extract\((.+?),\s*(\d+),\s*(.+?)\)$/);
-  if (extractMatch) {
-    let pattern = extractMatch[1].trim().replace(/^@/, '');
-    pattern = unquote(pattern);
-    const groupIdx = parseInt(extractMatch[2], 10);
-    const textVal = String(evaluateScalarExpression(extractMatch[3].trim(), row, ctx) || '');
-    try {
-      const re = new RegExp(pattern);
-      const m = textVal.match(re);
-      if (m) {
-        return m[groupIdx] || m[0];
+  if (s.startsWith('extract(') && s.endsWith(')')) {
+    const args = splitByTopLevelCommas(s.slice(8, -1));
+    if (args.length >= 3) {
+      let pattern = args[0].trim().replace(/^@/, '');
+      pattern = unquote(pattern);
+      const groupIdx = parseInt(args[1].trim(), 10);
+      const textVal = String(evaluateScalarExpression(args[2].trim(), row, ctx) || '');
+      try {
+        const re = new RegExp(pattern);
+        const m = textVal.match(re);
+        if (m) {
+          return m[groupIdx] || m[0];
+        }
+        return '';
+      } catch {
+        return '';
       }
-      return '';
-    } catch {
-      return '';
     }
   }
 
@@ -822,6 +854,28 @@ function evaluateScalarExpression(raw: string, row: Record<string, any>, ctx: Kq
       Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return R * c;
+  }
+
+  // ago(duration) -> ISO timestamp relative to ctx.referenceNowMs
+  if (s.startsWith('ago(') && s.endsWith(')')) {
+    const inner = s.slice(4, -1).trim();
+    const resolved = ctx.params.has(inner) ? ctx.params.get(inner) : parseScalarLiteral(inner, ctx);
+    const durationMs = Number(resolved);
+    if (isNaN(durationMs)) {
+      throw new Error(`Invalid duration argument in ago(${inner})`);
+    }
+    return new Date(ctx.referenceNowMs - durationMs).toISOString();
+  }
+
+  // now() -> ISO timestamp for ctx.referenceNowMs
+  if (s === 'now()') {
+    return new Date(ctx.referenceNowMs).toISOString();
+  }
+
+  // Reject unknown scalar function calls explicitly
+  const fnMatch = s.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/);
+  if (fnMatch) {
+    throw new Error(`Unsupported KQL scalar function: '${fnMatch[1]}'`);
   }
 
   // Direct column or literal
@@ -957,6 +1011,8 @@ function evaluateSummarize(
           const variance = nums.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / (nums.length - 1);
           newRecord[targetName] = Math.sqrt(variance);
         }
+      } else {
+        throw new Error(`Unsupported KQL aggregation function: '${rawFunc}'`);
       }
     }
 
@@ -966,14 +1022,14 @@ function evaluateSummarize(
   return output;
 }
 
-function evaluateProject(rows: Record<string, any>[], clause: string): Record<string, any>[] {
+function evaluateProject(rows: Record<string, any>[], clause: string, ctx: KqlExecutionContext): Record<string, any>[] {
   const cols = splitByTopLevelCommas(clause).map(c => c.trim());
   return rows.map(row => {
     const projected: Record<string, any> = {};
     for (const c of cols) {
       if (c.includes('=')) {
         const [target, src] = c.split('=').map(x => x.trim());
-        projected[target] = getFieldValue(row, src) ?? evaluateScalarExpression(src, row, { datasets: new Map(), params: new Map(), subqueries: new Map() });
+        projected[target] = getFieldValue(row, src) ?? evaluateScalarExpression(src, row, ctx);
       } else {
         projected[c] = getFieldValue(row, c);
       }
@@ -1031,7 +1087,8 @@ function evaluatePartition(
     const subCtx: KqlExecutionContext = {
       datasets: new Map([['__partition__', partitionRows]]),
       params: ctx.params,
-      subqueries: ctx.subqueries
+      subqueries: ctx.subqueries,
+      referenceNowMs: ctx.referenceNowMs
     };
     const executed = executePipeline(`__partition__ | ${subPipe}`, subCtx);
     allResults.push(...executed);
@@ -1233,6 +1290,66 @@ function splitByTopLevelCommas(input: string): string[] {
   }
 
   return parts;
+}
+
+function stripKqlComments(queryText: string): string {
+  const cleanedLines: string[] = [];
+  for (const rawLine of queryText.split('\n')) {
+    let inQuote = false;
+    let isVerbatim = false;
+    let quoteChar = '';
+    let cutIdx = -1;
+
+    for (let i = 0; i < rawLine.length; i++) {
+      const ch = rawLine[i];
+      if (!inQuote) {
+        if (ch === '/' && rawLine[i + 1] === '/') {
+          cutIdx = i;
+          break;
+        }
+        if (ch === '@' && (rawLine[i + 1] === '"' || rawLine[i + 1] === "'")) {
+          inQuote = true;
+          isVerbatim = true;
+          quoteChar = rawLine[i + 1];
+          i++;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          inQuote = true;
+          isVerbatim = false;
+          quoteChar = ch;
+        }
+      } else if (ch === quoteChar) {
+        if (isVerbatim) {
+          if (rawLine[i + 1] === quoteChar) {
+            i++; // escaped "" inside verbatim string
+          } else {
+            inQuote = false;
+            isVerbatim = false;
+          }
+        } else if (rawLine[i - 1] !== '\\') {
+          inQuote = false;
+        }
+      }
+    }
+
+    const trimmed = (cutIdx >= 0 ? rawLine.slice(0, cutIdx) : rawLine).trim();
+    if (trimmed.length > 0) {
+      cleanedLines.push(trimmed);
+    }
+  }
+  return cleanedLines.join(' ');
+}
+
+function kustoHasTerm(haystack: string, needle: string): boolean {
+  if (!needle) return false;
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const startsAlnum = /^[A-Za-z0-9]/.test(needle);
+  const endsAlnum = /[A-Za-z0-9]$/.test(needle);
+  const prefix = startsAlnum ? '(?:^|[^A-Za-z0-9])' : '';
+  const suffix = endsAlnum ? '(?:$|[^A-Za-z0-9])' : '';
+  const re = new RegExp(`${prefix}${escaped}${suffix}`, 'i');
+  return re.test(haystack);
 }
 
 function isPrivateIp(ip: string): boolean {

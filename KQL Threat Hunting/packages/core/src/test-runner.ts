@@ -23,6 +23,33 @@ export interface TestResult {
   errors: string[];
 }
 
+export async function runQueryInKustoEmulator(
+  kusto: KustoClient,
+  dataset: Map<string, Record<string, any>[]>,
+  tableSchemas: Map<string, TableSchema>,
+  queryText: string
+): Promise<Record<string, any>[]> {
+  for (const [tableName, rows] of dataset.entries()) {
+    const schema = tableSchemas.get(tableName);
+    if (!schema) {
+      throw new Error(`Missing table schema for '${tableName}' during Kusto emulator ingestion`);
+    }
+
+    await kusto.dropTableIfExists(tableName);
+    await kusto.createTable(tableName, schema.columns);
+
+    if (rows.length > 0) {
+      await kusto.ingestRows(
+        tableName,
+        schema.columns.map(c => c.name),
+        rows
+      );
+    }
+  }
+
+  return kusto.executeQuery(queryText);
+}
+
 export function evaluateAssertions(
   rows: Record<string, any>[],
   expect: TestExpectation
