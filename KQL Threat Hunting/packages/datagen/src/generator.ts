@@ -6,6 +6,15 @@ import {
   generateBaselineSigninLogs,
   generateBaselineProcessEvents,
   generateBaselineCloudEvents,
+  generateBaselineRegistryEvents,
+  generateBaselineNetworkEvents,
+  generateBaselineFileEvents,
+  generateBaselineDeviceEvents,
+  generateBaselineLogonEvents,
+  generateBaselineAzureActivity,
+  generateBaselineAuditLogs,
+  generateBaselineEmailAttachmentInfo,
+  generateBaselineUrlClickEvents,
   UserEntity
 } from './baseline.js';
 
@@ -66,7 +75,23 @@ export function generateScenarioDataset(scenario: ScenarioDefinition): Map<strin
     } else if (table === 'CloudAppEvents') {
       dataset.set('CloudAppEvents', generateBaselineCloudEvents(users, startTime, durationHours));
     } else if (table === 'DeviceRegistryEvents') {
-      dataset.set('DeviceRegistryEvents', []);
+      dataset.set('DeviceRegistryEvents', generateBaselineRegistryEvents(users, startTime, durationHours));
+    } else if (table === 'DeviceNetworkEvents') {
+      dataset.set('DeviceNetworkEvents', generateBaselineNetworkEvents(users, startTime, durationHours));
+    } else if (table === 'DeviceFileEvents') {
+      dataset.set('DeviceFileEvents', generateBaselineFileEvents(users, startTime, durationHours));
+    } else if (table === 'DeviceEvents') {
+      dataset.set('DeviceEvents', generateBaselineDeviceEvents(users, startTime, durationHours));
+    } else if (table === 'DeviceLogonEvents') {
+      dataset.set('DeviceLogonEvents', generateBaselineLogonEvents(users, startTime, durationHours));
+    } else if (table === 'AzureActivity') {
+      dataset.set('AzureActivity', generateBaselineAzureActivity(users, startTime, durationHours));
+    } else if (table === 'AuditLogs') {
+      dataset.set('AuditLogs', generateBaselineAuditLogs(users, startTime, durationHours));
+    } else if (table === 'EmailAttachmentInfo') {
+      dataset.set('EmailAttachmentInfo', generateBaselineEmailAttachmentInfo(users, startTime, durationHours));
+    } else if (table === 'UrlClickEvents') {
+      dataset.set('UrlClickEvents', generateBaselineUrlClickEvents(users, startTime, durationHours));
     }
   }
 

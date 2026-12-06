@@ -17,7 +17,7 @@ import {
   exportSentinelAnalyticsRule,
   evaluateKqlQuery
 } from '@huntbook/core';
-import { loadScenarioFromFile, generateScenarioDataset } from '@huntbook/datagen';
+import { loadScenarioFromFile, generateScenarioDataset, ALL_BASELINE_TABLES } from '@huntbook/datagen';
 
 const program = new Command();
 
@@ -225,6 +225,13 @@ program
     const huntFiles = findHuntYamlFiles(path.resolve(rootDir, 'hunts'));
     let totalTests = 0;
     let passedTests = 0;
+    let totalHunts = 0;
+    let attackTotal = 0;
+    let attackPassed = 0;
+    let baselineTotal = 0;
+    let baselinePassed = 0;
+    let kustoExecutions = 0;
+    let baselineTableCounts: Record<string, number> | null = null;
 
     for (const yamlFile of huntFiles) {
       const content = fs.readFileSync(yamlFile, 'utf8');
@@ -238,10 +245,14 @@ program
         continue;
       }
 
+      totalHunts++;
       console.log(`\nHunt ${pc.bold(hunt.id)}: ${hunt.title}`);
 
       for (const t of hunt.tests as HuntTestCase[]) {
         totalTests++;
+        const isBaseline = t.dataset === 'baseline';
+        if (isBaseline) baselineTotal++;
+        else attackTotal++;
         process.stdout.write(`  [Test] dataset: ${t.dataset} ... `);
 
         const scMap: Record<string, string> = {
@@ -257,7 +268,7 @@ program
         const execStartTime = Date.now();
 
         let targetDataset: Map<string, Record<string, any>[]> | null = null;
-        if (t.dataset === 'baseline') {
+        if (isBaseline) {
           targetDataset = generateScenarioDataset({
             id: 'baseline',
             title: 'Benign Enterprise Baseline Noise',
@@ -265,10 +276,16 @@ program
             window: { start: '2026-11-05T00:00:00Z', duration: '24h' },
             baseline: {
               users: 50,
-              tables: ['SigninLogs', 'DeviceProcessEvents', 'CloudAppEvents', 'DeviceRegistryEvents']
+              tables: [...ALL_BASELINE_TABLES]
             },
             steps: []
           });
+          if (!baselineTableCounts) {
+            baselineTableCounts = {};
+            for (const [tbl, tblRows] of targetDataset.entries()) {
+              baselineTableCounts[tbl] = tblRows.length;
+            }
+          }
         } else if (scMap[t.dataset]) {
           const scPath = path.resolve(rootDir, 'scenarios', scMap[t.dataset]);
           const scenario = loadScenarioFromFile(scPath);
@@ -287,6 +304,7 @@ program
           // Execute directly in Kusto emulator after schema reset + telemetry ingestion (no silent fallback)
           try {
             rows = await runQueryInKustoEmulator(kusto, targetDataset, tableSchemas, queryText);
+            kustoExecutions++;
           } catch (err: any) {
             const durationMs = Date.now() - execStartTime;
             console.log(pc.red(`✖ FAIL (Kusto emulator error in ${durationMs}ms)`));
@@ -304,6 +322,8 @@ program
         if (assertion.passed) {
           console.log(pc.green(`✔ PASS (${rows.length} rows matched in ${durationMs}ms)`));
           passedTests++;
+          if (isBaseline) baselinePassed++;
+          else attackPassed++;
         } else {
           console.log(pc.red(`✖ FAIL (${rows.length} rows in ${durationMs}ms)`));
           for (const err of assertion.errors) {
@@ -319,6 +339,16 @@ program
         `Test Summary: ${pc.green(`${passedTests} passed`)}, ${totalTests - passedTests > 0 ? pc.red(`${totalTests - passedTests} failed`) : '0 failed'}`
       )
     );
+    console.log(`  Hunts Evaluated:            ${totalHunts}`);
+    console.log(`  Positive Attack Assertions: ${attackPassed}/${attackTotal} passed`);
+    console.log(`  Benign Baseline Assertions: ${baselinePassed}/${baselineTotal} passed`);
+    console.log(`  Real Kusto Executions:      ${kustoExecutions}/${totalTests}`);
+    if (baselineTableCounts) {
+      console.log('  Benign Events Per Table:');
+      for (const [tbl, cnt] of Object.entries(baselineTableCounts).sort()) {
+        console.log(`    - ${tbl}: ${cnt} rows`);
+      }
+    }
 
     if (passedTests < totalTests) {
       process.exit(1);

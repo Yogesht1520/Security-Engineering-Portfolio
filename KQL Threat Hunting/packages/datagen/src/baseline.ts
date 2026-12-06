@@ -168,3 +168,375 @@ export function generateBaselineCloudEvents(
   return events;
 }
 
+export const ALL_BASELINE_TABLES = [
+  'SigninLogs',
+  'DeviceProcessEvents',
+  'CloudAppEvents',
+  'DeviceRegistryEvents',
+  'DeviceNetworkEvents',
+  'DeviceFileEvents',
+  'DeviceEvents',
+  'DeviceLogonEvents',
+  'AzureActivity',
+  'AuditLogs',
+  'EmailAttachmentInfo',
+  'UrlClickEvents'
+] as const;
+
+export function generateBaselineRegistryEvents(
+  users: UserEntity[],
+  startTime: Date,
+  durationHours: number
+): Record<string, any>[] {
+  const events: Record<string, any>[] = [];
+  for (const user of users.slice(0, 15)) {
+    const offsetMinutes = faker.number.int({ min: 10, max: durationHours * 60 - 10 });
+    events.push({
+      Timestamp: new Date(startTime.getTime() + offsetMinutes * 60_000).toISOString(),
+      DeviceId: faker.string.uuid(),
+      DeviceName: `${user.device}.corp.contoso.test`,
+      ActionType: 'RegistryValueSet',
+      RegistryKey: 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\EdgeUpdate\\ClientState',
+      RegistryValueName: 'LastCheckSuccess',
+      RegistryValueData: '2026-11-05T08:00:00Z',
+      PreviousRegistryValueData: '2026-11-04T08:00:00Z',
+      InitiatingProcessFileName: 'MicrosoftEdgeUpdate.exe',
+      InitiatingProcessCommandLine: 'MicrosoftEdgeUpdate.exe /ua /installsource scheduler',
+      InitiatingProcessAccountName: 'SYSTEM'
+    });
+  }
+  return events;
+}
+
+export function generateBaselineNetworkEvents(
+  users: UserEntity[],
+  startTime: Date,
+  durationHours: number
+): Record<string, any>[] {
+  const events: Record<string, any>[] = [];
+  // 1. Irregular human HTTPS browsing (high jitter, < 15 connections) + internal DNS
+  for (const user of users.slice(0, 15)) {
+    const baseMs = startTime.getTime() + faker.number.int({ min: 10, max: 120 }) * 60_000;
+    const pid = 2100 + faker.number.int({ min: 1, max: 500 });
+    const creationTime = new Date(baseMs - 30_000).toISOString();
+    // High-jitter human intervals (12s, 145s, 29s, 410s, 18s)
+    const deltas = [0, 12_000, 157_000, 186_000, 596_000, 614_000];
+    for (let i = 0; i < deltas.length; i++) {
+      events.push({
+        Timestamp: new Date(baseMs + deltas[i]).toISOString(),
+        DeviceId: faker.string.uuid(),
+        DeviceName: `${user.device}.corp.contoso.test`,
+        ActionType: 'ConnectionSuccess',
+        RemoteIP: '203.0.113.200',
+        RemotePort: 443,
+        RemoteUrl: 'https://portal.microsoft.example',
+        LocalIP: user.ip,
+        LocalPort: 50000 + i,
+        Protocol: 'Tcp',
+        InitiatingProcessFileName: 'msedge.exe',
+        InitiatingProcessId: pid,
+        InitiatingProcessCreationTime: creationTime,
+        InitiatingProcessCommandLine: 'msedge.exe --profile-directory=Default',
+        InitiatingProcessAccountName: user.name.toLowerCase().replace(' ', '.')
+      });
+    }
+    // Internal DNS lookup
+    events.push({
+      Timestamp: new Date(baseMs + 5_000).toISOString(),
+      DeviceId: faker.string.uuid(),
+      DeviceName: `${user.device}.corp.contoso.test`,
+      ActionType: 'ConnectionSuccess',
+      RemoteIP: '10.10.0.2',
+      RemotePort: 53,
+      RemoteUrl: '',
+      LocalIP: user.ip,
+      LocalPort: 54001,
+      Protocol: 'Udp',
+      InitiatingProcessFileName: 'svchost.exe',
+      InitiatingProcessId: 880,
+      InitiatingProcessCreationTime: startTime.toISOString(),
+      InitiatingProcessCommandLine: 'svchost.exe -k NetworkService -p -s Dnscache',
+      InitiatingProcessAccountName: 'NETWORK SERVICE'
+    });
+  }
+
+  // 2. Approved SMB connections from System / SearchIndexer.exe across 6 hosts (excluded by benignSystemProcs)
+  const smbBase = startTime.getTime() + 60 * 60_000;
+  for (let i = 1; i <= 6; i++) {
+    events.push({
+      Timestamp: new Date(smbBase + i * 10_000).toISOString(),
+      DeviceId: 'dc-baseline-id',
+      DeviceName: 'FS-01.corp.contoso.test',
+      ActionType: 'ConnectionSuccess',
+      RemoteIP: `198.51.100.${210 + i}`,
+      RemotePort: 445,
+      RemoteUrl: '',
+      LocalIP: '198.51.100.5',
+      LocalPort: 55000 + i,
+      Protocol: 'Tcp',
+      InitiatingProcessFileName: 'System',
+      InitiatingProcessId: 4,
+      InitiatingProcessCreationTime: startTime.toISOString(),
+      InitiatingProcessCommandLine: 'System',
+      InitiatingProcessAccountName: 'SYSTEM'
+    });
+  }
+  return events;
+}
+
+export function generateBaselineFileEvents(
+  users: UserEntity[],
+  startTime: Date,
+  durationHours: number
+): Record<string, any>[] {
+  const events: Record<string, any>[] = [];
+  for (const user of users.slice(0, 15)) {
+    const baseMs = startTime.getTime() + faker.number.int({ min: 15, max: durationHours * 60 - 15 }) * 60_000;
+    // Normal Word save / temp-to-docx rename & OneDrive sync
+    events.push({
+      Timestamp: new Date(baseMs).toISOString(),
+      DeviceId: faker.string.uuid(),
+      DeviceName: `${user.device}.corp.contoso.test`,
+      ActionType: 'FileCreated',
+      FileName: 'Budget_Draft.docx',
+      PreviousFileName: '',
+      FolderPath: 'C:\\Users\\Documents',
+      SHA256: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+      InitiatingProcessFileName: 'winword.exe',
+      InitiatingProcessId: 3100,
+      InitiatingProcessSHA256: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+      InitiatingProcessCommandLine: 'winword.exe',
+      InitiatingProcessAccountName: user.name.toLowerCase().replace(' ', '.')
+    });
+    events.push({
+      Timestamp: new Date(baseMs + 5_000).toISOString(),
+      DeviceId: faker.string.uuid(),
+      DeviceName: `${user.device}.corp.contoso.test`,
+      ActionType: 'FileRenamed',
+      FileName: 'Budget_Draft.docx',
+      PreviousFileName: '~WRL0001.tmp',
+      FolderPath: 'C:\\Users\\Documents',
+      SHA256: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+      InitiatingProcessFileName: 'winword.exe',
+      InitiatingProcessId: 3100,
+      InitiatingProcessSHA256: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+      InitiatingProcessCommandLine: 'winword.exe',
+      InitiatingProcessAccountName: user.name.toLowerCase().replace(' ', '.')
+    });
+  }
+  return events;
+}
+
+export function generateBaselineDeviceEvents(
+  users: UserEntity[],
+  startTime: Date,
+  durationHours: number
+): Record<string, any>[] {
+  const events: Record<string, any>[] = [];
+  for (const user of users.slice(0, 10)) {
+    const offsetMinutes = faker.number.int({ min: 10, max: durationHours * 60 - 10 });
+    const ts = new Date(startTime.getTime() + offsetMinutes * 60_000).toISOString();
+    // Legitimate Defender AV inspection of lsass.exe
+    events.push({
+      Timestamp: ts,
+      DeviceId: faker.string.uuid(),
+      DeviceName: `${user.device}.corp.contoso.test`,
+      ActionType: 'OpenProcessApiCall',
+      FileName: 'lsass.exe',
+      FolderPath: 'C:\\Windows\\System32\\lsass.exe',
+      AccountName: 'SYSTEM',
+      InitiatingProcessFileName: 'MsMpEng.exe',
+      InitiatingProcessCommandLine: 'C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\MsMpEng.exe',
+      AdditionalFields: { TargetProcessFileName: 'lsass.exe', DesiredAccess: '0x1010' }
+    });
+    // Legitimate service installation under Program Files
+    events.push({
+      Timestamp: ts,
+      DeviceId: faker.string.uuid(),
+      DeviceName: `${user.device}.corp.contoso.test`,
+      ActionType: 'ServiceInstalled',
+      FileName: 'ContosoAgent.exe',
+      FolderPath: 'C:\\Program Files\\Contoso\\Agent\\ContosoAgent.exe',
+      AccountName: 'SYSTEM',
+      InitiatingProcessFileName: 'msiexec.exe',
+      InitiatingProcessCommandLine: 'msiexec.exe /i ContosoAgent.msi /quiet',
+      AdditionalFields: { ServiceName: 'ContosoAgent', ImagePath: 'C:\\Program Files\\Contoso\\Agent\\ContosoAgent.exe' }
+    });
+  }
+  return events;
+}
+
+export function generateBaselineLogonEvents(
+  users: UserEntity[],
+  startTime: Date,
+  durationHours: number
+): Record<string, any>[] {
+  const events: Record<string, any>[] = [];
+  for (const user of users.slice(0, 15)) {
+    const offsetMinutes = faker.number.int({ min: 10, max: durationHours * 60 - 10 });
+    events.push({
+      Timestamp: new Date(startTime.getTime() + offsetMinutes * 60_000).toISOString(),
+      DeviceId: faker.string.uuid(),
+      DeviceName: `${user.device}.corp.contoso.test`,
+      ActionType: 'LogonSuccess',
+      LogonType: 'Interactive',
+      AccountName: user.name.toLowerCase().replace(' ', '.'),
+      AccountDomain: 'CONTOSO',
+      RemoteIP: user.ip,
+      RemoteDeviceName: `${user.device}.corp.contoso.test`,
+      IsLocalAdmin: false
+    });
+  }
+  // 2 normal admin RDP logons (below minHosts = 4 fan-out threshold)
+  for (let i = 1; i <= 2; i++) {
+    events.push({
+      Timestamp: new Date(startTime.getTime() + (30 + i * 5) * 60_000).toISOString(),
+      DeviceId: faker.string.uuid(),
+      DeviceName: `MGMT-0${i}.corp.contoso.test`,
+      ActionType: 'LogonSuccess',
+      LogonType: 'RemoteInteractive',
+      AccountName: 'it_admin',
+      AccountDomain: 'CONTOSO',
+      RemoteIP: '198.51.100.12',
+      RemoteDeviceName: 'ADMIN-WS-01.corp.contoso.test',
+      IsLocalAdmin: true
+    });
+  }
+  return events;
+}
+
+export function generateBaselineAzureActivity(
+  users: UserEntity[],
+  startTime: Date,
+  durationHours: number
+): Record<string, any>[] {
+  const events: Record<string, any>[] = [];
+  for (const user of users.slice(0, 10)) {
+    const offsetMinutes = faker.number.int({ min: 10, max: durationHours * 60 - 10 });
+    events.push({
+      TimeGenerated: new Date(startTime.getTime() + offsetMinutes * 60_000).toISOString(),
+      OperationNameValue: 'Microsoft.Compute/virtualMachines/write',
+      ActivityStatusValue: 'Succeeded',
+      Caller: user.upn,
+      CallerIpAddress: user.ip,
+      ResourceGroup: 'rg-dev-sandbox',
+      SubscriptionId: '00000000-0000-0000-0000-000000000001',
+      ResourceId: '/subscriptions/0001/resourceGroups/rg-dev-sandbox/providers/Microsoft.Compute/virtualMachines/dev-vm-01',
+      CategoryValue: 'Administrative'
+    });
+  }
+  // Single approved VM deletion (below deletionThreshold = 3)
+  events.push({
+    TimeGenerated: new Date(startTime.getTime() + 90 * 60_000).toISOString(),
+    OperationNameValue: 'Microsoft.Compute/virtualMachines/delete',
+    ActivityStatusValue: 'Succeeded',
+    Caller: 'devops_bot@contoso.test',
+    CallerIpAddress: '198.51.100.10',
+    ResourceGroup: 'rg-ephemeral-ci',
+    SubscriptionId: '00000000-0000-0000-0000-000000000001',
+    ResourceId: '/subscriptions/0001/resourceGroups/rg-ephemeral-ci/providers/Microsoft.Compute/virtualMachines/ci-runner-01',
+    CategoryValue: 'Administrative'
+  });
+  return events;
+}
+
+export function generateBaselineAuditLogs(
+  users: UserEntity[],
+  startTime: Date,
+  durationHours: number
+): Record<string, any>[] {
+  const events: Record<string, any>[] = [];
+  for (const user of users.slice(0, 10)) {
+    const offsetMinutes = faker.number.int({ min: 10, max: durationHours * 60 - 10 });
+    // Benign OAuth consent with standard User.Read scope (not Mail.ReadWrite / Files.ReadWrite.All)
+    events.push({
+      TimeGenerated: new Date(startTime.getTime() + offsetMinutes * 60_000).toISOString(),
+      Id: faker.string.uuid(),
+      OperationName: 'Consent to application',
+      Category: 'ApplicationManagement',
+      Result: 'success',
+      ResultDescription: 'Successfully consented to application',
+      InitiatedBy: { user: { userPrincipalName: user.upn, ipAddress: user.ip } },
+      TargetResources: [
+        {
+          id: faker.string.uuid(),
+          displayName: 'Contoso Intranet Portal',
+          modifiedProperties: [
+            { displayName: 'ConsentContext.IsAdminConsent', newValue: 'False' },
+            { displayName: 'ConsentAction.Permissions', newValue: 'User.Read openid profile' }
+          ]
+        }
+      ],
+      AdditionalDetails: []
+    });
+  }
+  // Benign non-privileged role assignment (Directory Readers)
+  events.push({
+    TimeGenerated: new Date(startTime.getTime() + 45 * 60_000).toISOString(),
+    Id: faker.string.uuid(),
+    OperationName: 'Add member to role',
+    Category: 'RoleManagement',
+    Result: 'success',
+    ResultDescription: 'Added member to Directory Readers role',
+    InitiatedBy: { user: { userPrincipalName: 'iam_admin@contoso.test', ipAddress: '198.51.100.15' } },
+    TargetResources: [
+      {
+        id: faker.string.uuid(),
+        userPrincipalName: 'user002@contoso.test',
+        modifiedProperties: [
+          { displayName: 'Role.ObjectID', newValue: faker.string.uuid() },
+          { displayName: 'Role.DisplayName', newValue: 'Directory Readers' }
+        ]
+      }
+    ],
+    AdditionalDetails: []
+  });
+  return events;
+}
+
+export function generateBaselineEmailAttachmentInfo(
+  users: UserEntity[],
+  startTime: Date,
+  durationHours: number
+): Record<string, any>[] {
+  const events: Record<string, any>[] = [];
+  for (const user of users.slice(0, 15)) {
+    const offsetMinutes = faker.number.int({ min: 10, max: durationHours * 60 - 10 });
+    const ext = faker.helpers.arrayElement(['pdf', 'docx', 'xlsx']);
+    events.push({
+      Timestamp: new Date(startTime.getTime() + offsetMinutes * 60_000).toISOString(),
+      NetworkMessageId: faker.string.uuid(),
+      SenderFromAddress: 'hr-updates@contoso.test',
+      RecipientEmailAddress: user.upn,
+      FileName: `Benefits_Summary.${ext}`,
+      FileType: ext,
+      SHA256: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+      ThreatTypes: 'None',
+      DetectionMethods: 'None'
+    });
+  }
+  return events;
+}
+
+export function generateBaselineUrlClickEvents(
+  users: UserEntity[],
+  startTime: Date,
+  durationHours: number
+): Record<string, any>[] {
+  const events: Record<string, any>[] = [];
+  for (const user of users.slice(0, 15)) {
+    const offsetMinutes = faker.number.int({ min: 10, max: durationHours * 60 - 10 });
+    events.push({
+      Timestamp: new Date(startTime.getTime() + offsetMinutes * 60_000).toISOString(),
+      AccountUpn: user.upn,
+      IPAddress: user.ip,
+      Url: 'https://intranet.contoso.test/handbook',
+      ClickType: 'Regular',
+      ActionType: 'ClickAllowed',
+      ThreatTypes: 'None',
+      NetworkMessageId: faker.string.uuid()
+    });
+  }
+  return events;
+}
+

@@ -6,7 +6,7 @@ import { evaluateKqlQuery } from '../src/kql-evaluator.js';
 import { evaluateAssertions, runQueryInKustoEmulator, shiftDatasetTimestampsToRecent } from '../src/test-runner.js';
 import { loadTableSchemas } from '../src/schema-loader.js';
 import { KustoClient } from '../src/kusto-client.js';
-import { loadScenarioFromFile, generateScenarioDataset } from '../../datagen/src/index.js';
+import { loadScenarioFromFile, generateScenarioDataset, ALL_BASELINE_TABLES } from '../../datagen/src/index.js';
 
 describe('Detection Integrity & Mutation Testing', () => {
   const rootDir = path.resolve(__dirname, '../../..');
@@ -621,6 +621,96 @@ describe('Detection Integrity & Mutation Testing', () => {
       for (const bt of baselineTests) {
         expect(bt.expect.max_rows, `${hunt.id} baseline must enforce max_rows: 0`).toBe(0);
       }
+    }
+  });
+
+  it('P1 Assertion Semantics: prevents cross-row and substring false matches, handles scalars/nulls/arrays', () => {
+    // 1. Cross-row false match MUST FAIL (fields split across two different rows)
+    const splitRows = [
+      { DeviceName: 'DC-SRV-01', InitiatingProcessFileName: 'explorer.exe' },
+      { DeviceName: 'WORKSTATION-02', InitiatingProcessFileName: 'svchost_update.exe' }
+    ];
+    expect(
+      evaluateAssertions(splitRows, {
+        min_rows: 1,
+        contains: { DeviceName: 'DC-SRV-01', InitiatingProcessFileName: 'svchost_update.exe' }
+      }).passed
+    ).toBe(false);
+
+    // Same-row match MUST PASS
+    const sameRow = [{ DeviceName: 'DC-SRV-01', InitiatingProcessFileName: 'svchost_update.exe' }];
+    expect(
+      evaluateAssertions(sameRow, {
+        min_rows: 1,
+        contains: { DeviceName: 'DC-SRV-01', InitiatingProcessFileName: 'svchost_update.exe' }
+      }).passed
+    ).toBe(true);
+
+    // 2. Substring false match MUST FAIL under normalized exact scalar equality
+    expect(
+      evaluateAssertions([{ FileName: 'powershell.exe.bak' }], {
+        min_rows: 1,
+        contains: { FileName: 'powershell.exe' }
+      }).passed
+    ).toBe(false);
+
+    // 3. Explicit $contains operator, numeric equality, null, and array handling
+    expect(
+      evaluateAssertions(
+        [{ ProcessCommandLine: 'bcdedit.exe /set {default} recoveryenabled No', Count: 25, Extra: null, Tags: ['a', 'b'] }],
+        {
+          min_rows: 1,
+          contains: {
+            ProcessCommandLine: { $contains: 'recoveryenabled' },
+            Count: 25,
+            Extra: null,
+            Tags: ['a', 'b']
+          }
+        }
+      ).passed
+    ).toBe(true);
+  });
+
+  it('P1 Baseline Coverage Gate: all 12 tables have nonzero benign events and all 30 hunts produce 0 alerts', () => {
+    const baselineDs = generateScenarioDataset({
+      id: 'full-baseline-gate',
+      title: 'Full 12-Table Benign Baseline',
+      seed: 1337,
+      window: { start: '2026-11-05T00:00:00Z', duration: '24h' },
+      baseline: {
+        users: 50,
+        tables: [...ALL_BASELINE_TABLES]
+      },
+      steps: []
+    });
+
+    // Every one of the 12 schema tables must contain nonzero benign events
+    expect(ALL_BASELINE_TABLES.length).toBe(12);
+    for (const tbl of ALL_BASELINE_TABLES) {
+      expect((baselineDs.get(tbl) || []).length, `Baseline table ${tbl} is empty`).toBeGreaterThan(0);
+    }
+
+    // All 30 hunts must produce 0 false positives against the populated 12-table baseline
+    const huntsDir = path.join(rootDir, 'hunts');
+    const huntYamlFiles: string[] = [];
+    function walk(dir: string) {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.hunt.yml')) huntYamlFiles.push(full);
+      }
+    }
+    walk(huntsDir);
+
+    for (const yamlFile of huntYamlFiles) {
+      const hunt = YAML.parse(fs.readFileSync(yamlFile, 'utf8'));
+      const kqlFile = yamlFile.replace(/\.hunt\.yml$/, '.kql');
+      const query = fs.readFileSync(kqlFile, 'utf8');
+      for (const tbl of hunt.tables as string[]) {
+        expect((baselineDs.get(tbl) || []).length, `${hunt.id} source table ${tbl} empty`).toBeGreaterThan(0);
+      }
+      const rows = evaluateKqlQuery(query, baselineDs);
+      expect(rows.length, `${hunt.id} triggered false positive on benign baseline`).toBe(0);
     }
   });
 });

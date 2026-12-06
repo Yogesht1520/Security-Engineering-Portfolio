@@ -1,7 +1,7 @@
 # Project Context: HuntBook
 
 > **Working name:** HuntBook (`kql-threat-hunting`)  
-> **Owner:** Yogesh Thakur · **Status:** Active Development · **Current Phase:** Kusto Emulator Integration Hardening  
+> **Owner:** Yogesh Thakur · **Status:** Active Development · **Current Phase:** Detection Quality Hardening  
 > This file is the authoritative project context and rules. If anything elsewhere conflicts with it, this file wins.
 
 ---
@@ -66,10 +66,10 @@ The stack in Section 5 of `HUNTBOOK_PLAN.md` is final. No new library, language,
 ## Current state
 | Field | Value |
 |---|---|
-| **Current phase** | Kusto Emulator Integration Hardening (Pre-v1.0.0 Release Verification) |
-| **Last completed task** | Authored all 30 hunts, generated ATT&CK Navigator v4.5 layer, Sentinel exporter, 60 synthetic tests passing, Web SOC console built, and completed Interview Kit (demo script, interview FAQ, architecture, 3 hunt notes) |
-| **Next task** | Project maintenance and community contributions |
+| **Current phase** | Detection Quality Hardening (12-Table Benign Baseline & Same-Row Exact Assertions) |
+| **Last completed task** | Eliminated all 20 vacuous attack tests, populated all 12 baseline tables with realistic benign events, enforced same-row exact `contains` matching, and verified 60/60 in live Kusto emulator |
+| **Next task** | Live Microsoft Sentinel / Defender XDR tenant validation and deeper false-positive tuning |
 | **Hunts authored** | 30 / 30 |
-| **Validation levels reached** | `synthetic` (30 / 30) |
-| **Known issues** | None |
+| **Validation levels reached** | `synthetic` (30 / 30); live `tenant` validation not yet demonstrated |
+| **Known issues** | Live tenant telemetry validation not yet performed; production false-positive rates not established |
 | **Open decisions** | None |

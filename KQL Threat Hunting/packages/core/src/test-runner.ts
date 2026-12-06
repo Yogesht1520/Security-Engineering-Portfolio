@@ -102,6 +102,59 @@ export async function runQueryInKustoEmulator(
   return kusto.executeQuery(queryText);
 }
 
+function matchesExpectedValue(actual: any, expected: any): boolean {
+  if (expected === null || expected === undefined) {
+    return actual === null || actual === undefined;
+  }
+
+  // Explicit assertion operators when needed (e.g. { $contains: "..." }, { $gte: 10 })
+  if (typeof expected === 'object' && !Array.isArray(expected)) {
+    const keys = Object.keys(expected);
+    if (keys.some(k => k.startsWith('$'))) {
+      if ('$contains' in expected) {
+        if (actual === null || actual === undefined) return false;
+        return String(actual).toLowerCase().includes(String(expected.$contains).toLowerCase());
+      }
+      if ('$gte' in expected) {
+        const num = Number(actual);
+        return actual !== null && actual !== undefined && actual !== '' && !isNaN(num) && num >= Number(expected.$gte);
+      }
+      if ('$includes' in expected) {
+        if (!Array.isArray(actual)) return false;
+        return actual.some(item => matchesExpectedValue(item, expected.$includes));
+      }
+    }
+
+    // Dynamic object structural equality
+    if (typeof actual !== 'object' || actual === null || Array.isArray(actual)) return false;
+    const expKeys = Object.keys(expected);
+    return expKeys.every(k => matchesExpectedValue(actual[k], expected[k]));
+  }
+
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+    return expected.every((item, idx) => matchesExpectedValue(actual[idx], item));
+  }
+
+  if (actual === null || actual === undefined) {
+    return false;
+  }
+
+  if (typeof expected === 'number') {
+    const num = Number(actual);
+    return actual !== '' && !isNaN(num) && num === expected;
+  }
+
+  if (typeof expected === 'boolean') {
+    if (typeof actual === 'boolean') return actual === expected;
+    const s = String(actual).trim().toLowerCase();
+    return (expected && s === 'true') || (!expected && s === 'false');
+  }
+
+  // Default: normalized exact string equality (case-insensitive, trimmed)
+  return String(actual).trim().toLowerCase() === String(expected).trim().toLowerCase();
+}
+
 export function evaluateAssertions(
   rows: Record<string, any>[],
   expect: TestExpectation
@@ -117,15 +170,14 @@ export function evaluateAssertions(
   }
 
   if (expect.contains) {
-    for (const [key, expectedVal] of Object.entries(expect.contains)) {
-      const match = rows.some(r => {
-        const val = r[key];
-        if (val === undefined) return false;
-        return String(val).toLowerCase().includes(String(expectedVal).toLowerCase());
-      });
-      if (!match) {
-        errors.push(`No row contained field '${key}' with value '${expectedVal}'`);
-      }
+    const entries = Object.entries(expect.contains);
+    const sameRowMatch = rows.some(row =>
+      entries.every(([key, expectedVal]) => matchesExpectedValue(row[key], expectedVal))
+    );
+
+    if (!sameRowMatch) {
+      const expectedDesc = entries.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
+      errors.push(`No single row matched all expected fields: { ${expectedDesc} }`);
     }
   }
 

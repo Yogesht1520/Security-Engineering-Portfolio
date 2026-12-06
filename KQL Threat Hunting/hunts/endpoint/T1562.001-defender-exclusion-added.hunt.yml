@@ -45,7 +45,7 @@ tests:
     expect:
       min_rows: 1
       contains:
-        RegistryKey: Exclusions
+        RegistryKey: 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths'
   - dataset: baseline
     expect:
       max_rows: 0

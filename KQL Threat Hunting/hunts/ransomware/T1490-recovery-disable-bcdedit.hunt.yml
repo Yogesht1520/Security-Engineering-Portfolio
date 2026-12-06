@@ -48,7 +48,7 @@ tests:
       min_rows: 1
       contains:
         TamperedFeature: Recovery Disabled
-        ProcessCommandLine: bcdedit.exe
+        ProcessCommandLine: 'bcdedit.exe /set {default} recoveryenabled No'
   - dataset: baseline
     expect:
       max_rows: 0

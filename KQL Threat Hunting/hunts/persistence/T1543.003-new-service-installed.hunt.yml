@@ -47,7 +47,7 @@ tests:
       min_rows: 1
       contains:
         ServiceName: UpdaterSvc
-        ServiceBinary: update.exe
+        ServiceBinary: 'C:\Users\Public\update.exe'
   - dataset: baseline
     expect:
       max_rows: 0
