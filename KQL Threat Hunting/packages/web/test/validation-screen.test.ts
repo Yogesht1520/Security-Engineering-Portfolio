@@ -286,6 +286,84 @@ describe('ValidationScreen & CI Evidence State Gating', () => {
     expect(mismatchedThreshArray.reportEvidenceStatus).toBe('unavailable');
   });
 
+  it('rejects duplicate expectedHuntIds, inconsistent threshold/seed outcomes, and duplicate (seed, engine) entries', () => {
+    // Duplicate expectedHuntIds should never pass set comparison
+    const dupExpected = deriveValidationStates(baseReport, null, null, ['HB-C2-001', 'HB-C2-001']);
+    expect(dupExpected.reportEvidenceStatus).toBe('unavailable');
+
+    // Threshold passed: true when actualRows !== expectedRows
+    const badThresh = deriveValidationStates(
+      {
+        ...baseReport,
+        thresholdBoundaryResults: [
+          { ...baseReport.thresholdBoundaryResults![0], expectedRows: 0, actualRows: 1, passed: true },
+          baseReport.thresholdBoundaryResults![1]
+        ]
+      },
+      null,
+      null
+    );
+    expect(badThresh.reportEvidenceStatus).toBe('unavailable');
+
+    // Negative per-hunt matchedRows
+    const negMatched = deriveValidationStates(
+      {
+        ...baseReport,
+        perHuntResults: [
+          {
+            ...baseReport.perHuntResults![0],
+            positive: { ...baseReport.perHuntResults![0].positive!, matchedRows: -1 }
+          },
+          baseReport.perHuntResults![1]
+        ]
+      },
+      null,
+      null
+    );
+    expect(negMatched.reportEvidenceStatus).toBe('unavailable');
+
+    // Duplicate (seed, engine) and inconsistent falsePositives vs passed
+    const dupSeed = deriveValidationStates(
+      {
+        ...baseReport,
+        multiSeedResults: [
+          baseReport.multiSeedResults![0],
+          { ...baseReport.multiSeedResults![0] }
+        ]
+      },
+      null,
+      null
+    );
+    expect(dupSeed.reportEvidenceStatus).toBe('unavailable');
+
+    const badSeedPassed = deriveValidationStates(
+      {
+        ...baseReport,
+        multiSeedResults: [
+          { ...baseReport.multiSeedResults![0], falsePositives: 1, passed: true },
+          baseReport.multiSeedResults![1]
+        ]
+      },
+      null,
+      null
+    );
+    expect(badSeedPassed.reportEvidenceStatus).toBe('unavailable');
+
+    // Hybrid (same seed across different engines) is valid
+    const hybridValid = deriveValidationStates(
+      {
+        ...baseReport,
+        multiSeedResults: [
+          { seed: 1337, engine: 'in-memory-kql-interpreter', huntsChecked: 2, falsePositives: 0, passed: true },
+          { seed: 1337, engine: 'kusto-emulator', huntsChecked: 2, falsePositives: 0, passed: true }
+        ]
+      },
+      null,
+      null
+    );
+    expect(hybridValid.reportEvidenceStatus).toBe('passed');
+  });
+
   it('marks overallHealthy=true only when report, workflow, and Kusto job all succeed on matching commit', () => {
     const liveCi: LiveCiRun = {
       id: 5,

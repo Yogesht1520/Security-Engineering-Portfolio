@@ -142,7 +142,14 @@ export function isReportComplete(
   }
   let threshArrPassed = 0;
   for (const tc of report.thresholdBoundaryResults) {
-    if (!tc || typeof tc.huntId !== 'string' || typeof tc.passed !== 'boolean') {
+    if (
+      !tc ||
+      typeof tc.huntId !== 'string' ||
+      typeof tc.passed !== 'boolean' ||
+      !isNonNegInt(tc.expectedRows) ||
+      !isNonNegInt(tc.actualRows) ||
+      tc.passed !== (tc.actualRows === tc.expectedRows)
+    ) {
       return false;
     }
     if (tc.passed) threshArrPassed++;
@@ -166,16 +173,25 @@ export function isReportComplete(
     return false;
   }
   let seedArrPassed = 0;
+  const seenSeedEngine = new Set<string>();
   for (const sr of report.multiSeedResults) {
     if (
       !sr ||
       !isPosInt(sr.seed) ||
       !isPosInt(sr.huntsChecked) ||
       !isNonNegInt(sr.falsePositives) ||
-      typeof sr.passed !== 'boolean'
+      typeof sr.engine !== 'string' ||
+      sr.engine.trim().length === 0 ||
+      typeof sr.passed !== 'boolean' ||
+      sr.passed !== (sr.falsePositives === 0)
     ) {
       return false;
     }
+    const key = `${sr.seed}:${sr.engine}`;
+    if (seenSeedEngine.has(key)) {
+      return false;
+    }
+    seenSeedEngine.add(key);
     if (sr.passed) seedArrPassed++;
   }
   if (seedArrPassed !== seeds.passedRuns) {
@@ -198,8 +214,12 @@ export function isReportComplete(
       byId.has(entry.huntId) ||
       !entry.positive ||
       typeof entry.positive.passed !== 'boolean' ||
+      !isNonNegInt(entry.positive.matchedRows) ||
+      !isNonNegInt(entry.positive.durationMs) ||
       !entry.benign ||
-      typeof entry.benign.passed !== 'boolean'
+      typeof entry.benign.passed !== 'boolean' ||
+      !isNonNegInt(entry.benign.matchedRows) ||
+      !isNonNegInt(entry.benign.durationMs)
     ) {
       return false;
     }
@@ -207,8 +227,10 @@ export function isReportComplete(
   }
 
   if (expectedHuntIds && expectedHuntIds.length > 0) {
-    if (byId.size !== expectedHuntIds.length) return false;
-    for (const id of expectedHuntIds) {
+    const expectedSet = new Set(expectedHuntIds);
+    if (expectedSet.size !== expectedHuntIds.length) return false;
+    if (byId.size !== expectedSet.size) return false;
+    for (const id of expectedSet) {
       if (!byId.has(id)) return false;
     }
   }
