@@ -278,6 +278,11 @@ program
           continue;
         }
 
+        if (!targetDataset) {
+          console.log(pc.red(`✖ FAIL (Dataset '${t.dataset}' could not be loaded)`));
+          continue;
+        }
+
         if (isOnline) {
           // Execute directly in Kusto emulator after schema reset + telemetry ingestion (no silent fallback)
           try {

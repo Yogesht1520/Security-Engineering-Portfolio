@@ -437,8 +437,8 @@ This is an anti-pattern that conceals serious defects:
 - If the query uses a broken join, a column projection alias (`OfficeApp = InitiatingProcessFileName`), or an uncalibrated threshold, mock filtering still passes.
 - True Detection-as-Code requires running the **actual `.kql` query** against the telemetry dataset.
 
-### 2. The HuntBook Tabular Execution Engine (`packages/core/src/kql-evaluator.ts`)
-To enable instant, lightweight execution in CI without requiring a 6GB Docker container on every developer machine, HuntBook implements an in-memory tabular execution engine for KQL pipelines:
+### 2. The HuntBook Limited In-Memory KQL Test Interpreter (`packages/core/src/kql-evaluator.ts`)
+To enable fast local synthetic testing without requiring a 6GB Docker container on every developer machine, HuntBook implements a limited in-memory KQL test interpreter for synthetic detection validation (while relying on `@kusto/language-service-next` for AST/schema checking and `kustainer-linux` for real Kusto engine execution):
 
 ```mermaid
 flowchart TD

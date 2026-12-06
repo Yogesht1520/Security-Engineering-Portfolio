@@ -64,7 +64,11 @@ describe('Detection Integrity & Mutation Testing', () => {
     const mutatedResults = evaluateKqlQuery(mutatedQuery, attackDataset);
 
     // Proves that test harness is sensitive to logic errors and cannot pass spuriously
-    expect(mutatedResults.length).toBe(0);
+    const assertion = evaluateAssertions(mutatedResults, {
+      min_rows: 1,
+      contains: { FileName: 'vssadmin.exe' }
+    });
+    expect(assertion.passed).toBe(false);
   });
 
   it('Pillar 4 (Identity Correlation): HB-ID-001 correlates password spray failures with compromised login', () => {
@@ -351,6 +355,140 @@ describe('Detection Integrity & Mutation Testing', () => {
         ep2Expect
       ).passed
     ).toBe(false);
+
+    // Mutation 5 (Correlation - Remove time filter): old events qualify if ago() filter is removed
+    const oldEventDs = new Map<string, Record<string, any>[]>([
+      ['DeviceProcessEvents', [{
+        Timestamp: '2026-01-01T00:00:00.000Z',
+        DeviceName: 'WS-OLD',
+        AccountName: 'user',
+        FileName: 'powershell.exe',
+        ProcessCommandLine: 'powershell.exe -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA',
+        InitiatingProcessFileName: 'winword.exe',
+        InitiatingProcessCommandLine: 'winword.exe',
+        FolderPath: 'C:\\Windows\\System32',
+        SHA256: 'abc'
+      }]]
+    ]);
+    // With ago(7d) intact relative to Feb 15, Jan 1 event is excluded (max_rows: 0 passes)
+    expect(
+      evaluateAssertions(evaluateKqlQuery(ep2, oldEventDs, { now: '2026-02-15T12:00:00.000Z' }), { max_rows: 0 }).passed
+    ).toBe(true);
+    // Removing time filter causes stale Jan 1 event to match (max_rows: 0 fails)
+    const ep2NoTimeFilter = ep2.replace('| where Timestamp > ago(lookback)', '');
+    expect(
+      evaluateAssertions(evaluateKqlQuery(ep2NoTimeFilter, oldEventDs, { now: '2026-02-15T12:00:00.000Z' }), { max_rows: 0 }).passed
+    ).toBe(false);
+
+    // Mutation 6 (Correlation - Break join condition): HB-ID-002 joining on wrong column breaks user correlation
+    const id2 = fs.readFileSync(path.join(rootDir, 'hunts/identity/T1110-brute-force-success.kql'), 'utf8');
+    const bfDs = new Map<string, Record<string, any>[]>([
+      ['SigninLogs', [
+        ...Array.from({ length: 12 }, (_, i) => ({
+          TimeGenerated: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 20_000).toISOString(),
+          UserPrincipalName: 'victim@contoso.test',
+          IPAddress: '203.0.113.10',
+          ResultType: '50126',
+          AppDisplayName: 'Azure Portal',
+          UserAgent: 'python'
+        })),
+        {
+          TimeGenerated: '2026-11-05T10:15:00.000Z',
+          UserPrincipalName: 'victim@contoso.test',
+          IPAddress: '203.0.113.10',
+          ResultType: '0',
+          AppDisplayName: 'Office 365 Exchange Online',
+          UserAgent: 'Mozilla/5.0'
+        }
+      ]]
+    ]);
+    const id2Expect = { min_rows: 1, contains: { UserPrincipalName: 'victim@contoso.test' } };
+    expect(evaluateAssertions(evaluateKqlQuery(id2, bfDs), id2Expect).passed).toBe(true);
+    const id2BrokenJoin = id2.replace(') on UserPrincipalName', ') on AppDisplayName');
+    expect(evaluateAssertions(evaluateKqlQuery(id2BrokenJoin, bfDs), id2Expect).passed).toBe(false);
+
+    // Mutation 7 (Correlation - Destination IP condition): flipping !ipv4_is_private rejects public C2 beacon
+    const c2 = fs.readFileSync(path.join(rootDir, 'hunts/c2/T1071-regular-beaconing.kql'), 'utf8');
+    const c2Events: Record<string, any>[] = Array.from({ length: 17 }, (_, i) => ({
+      Timestamp: new Date(Date.parse('2026-11-05T08:00:00.000Z') + i * 60_000).toISOString(),
+      DeviceName: 'WS-01.contoso.test',
+      ActionType: 'ConnectionSuccess',
+      InitiatingProcessFileName: 'powershell.exe',
+      InitiatingProcessId: 1001,
+      InitiatingProcessCreationTime: '2026-11-05T07:59:50.000Z',
+      RemoteIP: '203.0.113.88',
+      RemotePort: 443,
+      RemoteUrl: 'https://cdn.example'
+    }));
+    const c2Ds = new Map([['DeviceNetworkEvents', c2Events]]);
+    const c2Expect = { min_rows: 1, contains: { RemoteIP: '203.0.113.88' } };
+    expect(evaluateAssertions(evaluateKqlQuery(c2, c2Ds), c2Expect).passed).toBe(true);
+    const c2MutatedIp = c2.replace('not(ipv4_is_private(RemoteIP))', 'ipv4_is_private(RemoteIP)');
+    expect(evaluateAssertions(evaluateKqlQuery(c2MutatedIp, c2Ds), c2Expect).passed).toBe(false);
+
+    // Mutation 8 (Correlation - Remove process-instance identity): two distinct PIDs merge if PID+CreationTime is removed
+    const twoPidEvents: Record<string, any>[] = [
+      ...Array.from({ length: 9 }, (_, i) => ({
+        Timestamp: new Date(Date.parse('2026-11-05T08:00:00.000Z') + i * 60_000).toISOString(),
+        DeviceName: 'WS-01.contoso.test',
+        ActionType: 'ConnectionSuccess',
+        InitiatingProcessFileName: 'powershell.exe',
+        InitiatingProcessId: 1001,
+        InitiatingProcessCreationTime: '2026-11-05T07:59:50.000Z',
+        RemoteIP: '203.0.113.88',
+        RemotePort: 443,
+        RemoteUrl: 'https://cdn.example'
+      })),
+      ...Array.from({ length: 9 }, (_, i) => ({
+        Timestamp: new Date(Date.parse('2026-11-05T08:09:00.000Z') + i * 60_000).toISOString(),
+        DeviceName: 'WS-01.contoso.test',
+        ActionType: 'ConnectionSuccess',
+        InitiatingProcessFileName: 'powershell.exe',
+        InitiatingProcessId: 2002,
+        InitiatingProcessCreationTime: '2026-11-05T08:08:50.000Z',
+        RemoteIP: '203.0.113.88',
+        RemotePort: 443,
+        RemoteUrl: 'https://cdn.example'
+      }))
+    ];
+    const twoPidDs = new Map([['DeviceNetworkEvents', twoPidEvents]]);
+    // Intact query keeps both PIDs separate (each has 8 intervals < 15 -> 0 rows, max_rows: 0 passes)
+    expect(evaluateAssertions(evaluateKqlQuery(c2, twoPidDs), { max_rows: 0 }).passed).toBe(true);
+    // Removing PID+CreationTime from ProcessInstance merges them into 17 intervals (>= 15 -> 1 row, max_rows: 0 fails)
+    const c2NoPid = c2.replace(
+      /\| extend ProcessInstance = strcat\([\s\S]*?\r?\n\)/,
+      '| extend ProcessInstance = InitiatingProcessFileName'
+    );
+    expect(evaluateAssertions(evaluateKqlQuery(c2NoPid, twoPidDs), { max_rows: 0 }).passed).toBe(false);
+
+    // Mutation 9 (MFA threshold): raising minDenials from 3 to 99 fails MFA fatigue detection
+    const id4 = fs.readFileSync(path.join(rootDir, 'hunts/identity/T1621-mfa-fatigue.kql'), 'utf8');
+    const mfaDs = new Map<string, Record<string, any>[]>([
+      ['SigninLogs', [
+        ...Array.from({ length: 3 }, (_, i) => ({
+          TimeGenerated: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 60_000).toISOString(),
+          UserPrincipalName: 'user010@contoso.test',
+          IPAddress: '203.0.113.45',
+          ResultType: '500121',
+          ResultDescription: 'Authentication failed during strong authentication request.',
+          AppDisplayName: 'Office 365 Exchange Online',
+          UserAgent: 'Mozilla/5.0'
+        })),
+        {
+          TimeGenerated: '2026-11-05T10:15:00.000Z',
+          UserPrincipalName: 'user010@contoso.test',
+          IPAddress: '203.0.113.45',
+          ResultType: '0',
+          ResultDescription: 'Success',
+          AppDisplayName: 'Office 365 Exchange Online',
+          UserAgent: 'Mozilla/5.0'
+        }
+      ]]
+    ]);
+    const id4Expect = { min_rows: 1, contains: { UserPrincipalName: 'user010@contoso.test' } };
+    expect(evaluateAssertions(evaluateKqlQuery(id4, mfaDs), id4Expect).passed).toBe(true);
+    const id4MutatedThreshold = id4.replace('let minDenials = 3;', 'let minDenials = 99;');
+    expect(evaluateAssertions(evaluateKqlQuery(id4MutatedThreshold, mfaDs), id4Expect).passed).toBe(false);
   });
 
   it('P1 Remaining Hunts: HB-ID-004 MFA fatigue sequence, window boundary, and baseline suppression', () => {

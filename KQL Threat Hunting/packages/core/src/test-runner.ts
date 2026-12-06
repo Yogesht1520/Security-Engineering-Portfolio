@@ -23,13 +23,57 @@ export interface TestResult {
   errors: string[];
 }
 
+function shiftDatasetTimestampsToRecent(
+  dataset: Map<string, Record<string, any>[]>
+): Map<string, Record<string, any>[]> {
+  let maxTs = -Infinity;
+  for (const rows of dataset.values()) {
+    for (const row of rows) {
+      const raw = row.Timestamp ?? row.TimeGenerated;
+      if (raw) {
+        const ms = Date.parse(String(raw));
+        if (!isNaN(ms) && ms > maxTs) maxTs = ms;
+      }
+    }
+  }
+
+  if (maxTs === -Infinity) return dataset;
+
+  // Align latest event to 60s before current UTC time so Kusto ago() filters evaluate accurately
+  const offsetMs = Date.now() - 60_000 - maxTs;
+  const shifted = new Map<string, Record<string, any>[]>();
+  const timeCols = ['Timestamp', 'TimeGenerated', 'InitiatingProcessCreationTime'];
+
+  for (const [tbl, rows] of dataset.entries()) {
+    shifted.set(
+      tbl,
+      rows.map(row => {
+        const copy = { ...row };
+        for (const col of timeCols) {
+          if (copy[col]) {
+            const ms = Date.parse(String(copy[col]));
+            if (!isNaN(ms)) {
+              copy[col] = new Date(ms + offsetMs).toISOString();
+            }
+          }
+        }
+        return copy;
+      })
+    );
+  }
+
+  return shifted;
+}
+
 export async function runQueryInKustoEmulator(
   kusto: KustoClient,
   dataset: Map<string, Record<string, any>[]>,
   tableSchemas: Map<string, TableSchema>,
   queryText: string
 ): Promise<Record<string, any>[]> {
-  for (const [tableName, rows] of dataset.entries()) {
+  const preparedDataset = shiftDatasetTimestampsToRecent(dataset);
+
+  for (const [tableName, rows] of preparedDataset.entries()) {
     const schema = tableSchemas.get(tableName);
     if (!schema) {
       throw new Error(`Missing table schema for '${tableName}' during Kusto emulator ingestion`);

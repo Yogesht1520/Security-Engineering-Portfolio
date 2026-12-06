@@ -1,10 +1,11 @@
 /**
- * In-Memory KQL Query Execution Engine for Synthetic & Baseline Validation.
+ * Limited In-Memory KQL Test Interpreter for Synthetic Detection Validation.
  * 
- * Provides local tabular execution of KQL hunting queries against in-memory datasets,
- * executing real pipeline operators (where, extend, summarize, project, sort, serialize,
- * prev, join, partition by, mv-expand) to test true-positive attack detections and
- * true-negative baseline noise suppression without requiring an external container.
+ * Provides lightweight local tabular execution of supported KQL pipeline operators
+ * (where, extend, summarize, project, sort, serialize, prev, join, partition by, mv-expand)
+ * for fast synthetic attack and baseline testing. It is an approximation for local
+ * verification—use `@kusto/language-service-next` for syntax/semantic checking and a
+ * real Kusto engine (`kustainer-linux`) for authoritative execution validation.
  */
 
 export interface KqlExecutionContext {
@@ -1138,7 +1139,10 @@ function evaluateJoin(
   const joined: Record<string, any>[] = [];
   for (const left of rows) {
     const lVal = getFieldValue(left, leftKey);
-    const matches = rightRows.filter(right => getFieldValue(right, rightKey) === lVal);
+    const matches =
+      lVal !== undefined && lVal !== null
+        ? rightRows.filter(right => getFieldValue(right, rightKey) === lVal)
+        : [];
 
     if (matches.length > 0) {
       for (const m of matches) {
