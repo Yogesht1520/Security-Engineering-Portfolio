@@ -14,6 +14,8 @@
     { "name": "PreviousFileName", "type": "string", "description": "Original file name before rename" },
     { "name": "PreviousFolderPath", "type": "string", "description": "Original folder path" },
     { "name": "InitiatingProcessFileName", "type": "string", "description": "Process that performed the file operation" },
+    { "name": "InitiatingProcessId", "type": "int", "description": "Process ID (PID) of the initiating process" },
+    { "name": "InitiatingProcessSHA256", "type": "string", "description": "SHA256 hash of the initiating process" },
     { "name": "InitiatingProcessCommandLine", "type": "string", "description": "Command line of the initiating process" },
     { "name": "InitiatingProcessAccountName", "type": "string", "description": "User account that owns the initiating process" }
   ]

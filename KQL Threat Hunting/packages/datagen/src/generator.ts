@@ -80,11 +80,11 @@ export function generateScenarioDataset(scenario: ScenarioDefinition): Map<strin
       if (step.action === 'spray') {
         const count = step.targets || 30;
         for (let i = 0; i < count; i++) {
-          const targetUpn = users[i % users.length].upn;
+          const targetUser = users[i % users.length];
           tableList.push({
             TimeGenerated: stepTime,
-            UserPrincipalName: targetUpn,
-            UserId: faker.string.uuid(),
+            UserPrincipalName: targetUser.upn,
+            UserId: targetUser.id,
             IPAddress: step.actor || '203.0.113.50',
             ResultType: step.details?.resultType || '50126',
             ResultDescription: step.details?.resultDescription || 'Invalid password',
@@ -98,10 +98,12 @@ export function generateScenarioDataset(scenario: ScenarioDefinition): Map<strin
           });
         }
       } else if (step.action === 'success') {
+        const upn = step.user || 'user017@contoso.test';
+        const matchedUser = users.find(u => u.upn === upn);
         tableList.push({
           TimeGenerated: stepTime,
-          UserPrincipalName: step.user || 'user017@contoso.test',
-          UserId: faker.string.uuid(),
+          UserPrincipalName: upn,
+          UserId: matchedUser ? matchedUser.id : 'user-017-fixed-id',
           IPAddress: step.actor || '203.0.113.50',
           ResultType: '0',
           ResultDescription: 'Success',

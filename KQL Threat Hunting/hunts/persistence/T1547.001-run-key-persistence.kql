@@ -15,6 +15,7 @@ DeviceRegistryEvents
 | project
     Timestamp,
     DeviceName,
+    ActionType,
     RegistryKey,
     RegistryValueName,
     RegistryValueData,

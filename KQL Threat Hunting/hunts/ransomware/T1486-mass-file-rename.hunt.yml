@@ -36,7 +36,8 @@ tuning:
   - Exclude verified enterprise backup utilities, source code compilers (e.g. msbuild.exe, devenv.exe), and sync agents
   - Note that mass file renaming is a behavioral indicator, not absolute proof of encryption; correlate with shadow copy deletion and ransom note file creations
 triage_steps:
-  - Inspect InitiatingProcessFileName and InitiatingProcessCommandLine to identify the encrypting binary or script
+  - "Treat file renaming as a behavioral hunting lead, not absolute proof of encryption; rule out legitimate format conversions or batch sync tools"
+  - Inspect InitiatingProcessFileName, InitiatingProcessCommandLine, and InitiatingProcessSHA256 / signer context (since a malicious binary can masquerade as a trusted process name)
   - Examine SampleNewFiles to determine whether a ransom note (e.g. README.txt, HOW_TO_DECRYPT.txt) was dropped nearby
   - Immediately check if other hosts on the same network subnet are reporting similar mass rename bursts
   - Review DeviceNetworkEvents from the source process for outbound command-and-control communication

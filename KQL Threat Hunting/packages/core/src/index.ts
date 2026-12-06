@@ -6,3 +6,4 @@ export * from './test-runner.js';
 export * from './catalog-builder.js';
 export * from './coverage-engine.js';
 export * from './sentinel-exporter.js';
+export * from './kql-evaluator.js';

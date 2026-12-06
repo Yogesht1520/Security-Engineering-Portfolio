@@ -91,6 +91,20 @@ export function exportSentinelAnalyticsRule(hunt: CatalogHunt): string {
       entityType: 'Url',
       fieldMappings: [{ identifier: 'Url', columnName: 'Url' }]
     });
+  } else if (hunt.tables.includes('AuditLogs')) {
+    entityMappings.push({
+      entityType: 'Account',
+      fieldMappings: [{ identifier: 'FullName', columnName: 'InitiatedBy' }]
+    });
+  } else if (hunt.tables.includes('EmailAttachmentInfo')) {
+    entityMappings.push({
+      entityType: 'Account',
+      fieldMappings: [{ identifier: 'FullName', columnName: 'RecipientEmailAddress' }]
+    });
+    entityMappings.push({
+      entityType: 'FileHash',
+      fieldMappings: [{ identifier: 'Value', columnName: 'SHA256' }]
+    });
   }
 
   // Capitalize severity (medium -> Medium)
@@ -107,7 +121,7 @@ export function exportSentinelAnalyticsRule(hunt: CatalogHunt): string {
     status: 'Available',
     requiredDataConnectors: connectors,
     queryFrequency: 'PT1H',
-    queryPeriod: 'PT1D',
+    queryPeriod: 'P1D',
     triggerOperator: 'GreaterThan',
     triggerThreshold: 0,
     tactics,

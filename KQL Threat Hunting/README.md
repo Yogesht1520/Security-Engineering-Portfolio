@@ -32,9 +32,8 @@ In security engineering, claiming a detection works without proof is a liability
 
 | Level | Badge | Meaning & Evidence |
 |---|---|---|
-| `static` | ![static](https://img.shields.io/badge/level-static-gray) | KQL query parsed and type-checked against supplied Microsoft table schemas in CI using `@kusto/language-service-next`. |
-| `emulator` | ![emulator](https://img.shields.io/badge/level-emulator-purple) | Query executed directly against a local Kusto container (`kustainer-linux`). |
-| `synthetic` | ![synthetic](https://img.shields.io/badge/level-synthetic-blue) | Tested against seeded attack and benign telemetry in a reproducible test harness. |
+| `syntax` | ![syntax](https://img.shields.io/badge/level-syntax-gray) | KQL query parsed and type-checked against supplied Microsoft table schemas in CI using `@kusto/language-service-next`. |
+| `synthetic` | ![synthetic](https://img.shields.io/badge/level-synthetic-blue) | Executed against seeded attack and benign baseline telemetry in the local KQL test harness (and optional `kustainer-linux` emulator). |
 | `tenant` | ![tenant](https://img.shields.io/badge/level-tenant-green) | Verified in a live Microsoft Sentinel or Defender XDR tenant (documented with notes). |
 
 ---

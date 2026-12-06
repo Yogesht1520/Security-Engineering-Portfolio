@@ -13,6 +13,7 @@ DeviceProcessEvents
     Timestamp,
     DeviceName,
     AccountName,
+    FileName,
     ProcessCommandLine,
     InitiatingProcessFileName,
     InitiatingProcessCommandLine,

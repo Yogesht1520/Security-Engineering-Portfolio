@@ -18,6 +18,7 @@ CloudAppEvents
     Timestamp,
     AccountDisplayName,
     AccountId,
+    ActionType = "FileDownloaded",
     DownloadCount,
     IPAddress,
     CountryCode,

@@ -11,6 +11,7 @@ DeviceProcessEvents
     AccountName,
     OfficeApp = InitiatingProcessFileName,
     OfficeCommandLine = InitiatingProcessCommandLine,
+    FileName,
     SpawnedInterpreter = FileName,
     ProcessCommandLine,
     ProcessIntegrityLevel,

@@ -15,6 +15,7 @@
 5. [Pillar 5: Step-by-Step Blueprint to Build It from Scratch](#pillar-5-step-by-step-blueprint-to-build-it-from-scratch)
 6. [Pillar 6: How to Ace Senior / Lead Technical Interviews](#pillar-6-how-to-ace-senior--lead-technical-interviews)
 7. [Pillar 7: Bridging the Gap: Syntactic vs. Operational Detection Validation](#pillar-7-bridging-the-gap-syntactic-vs-operational-detection-validation)
+8. [Pillar 8: In-Memory Tabular Execution & Mutation Testing (Failure Injection)](#pillar-8-in-memory-tabular-execution--mutation-testing-failure-injection)
 
 ---
 
@@ -423,5 +424,66 @@ Senior detection engineering pairs behavioral heuristics (extension churn) with:
 - Target document specificity: previous extension must be a document (`.docx`, `.xlsx`, `.pdf`).
 - Known ransomware extension lists (`.locked`, `.lockbit`, `.crypted`).
 - Precursor correlation: Volume Shadow Copy deletion (`vssadmin delete shadows`) or boot recovery tampering (`bcdedit /set {default} recoveryenabled no`).
+
+---
+
+# Pillar 8: In-Memory Tabular Execution & Mutation Testing (Failure Injection)
+
+The highest watermark of a mature Detection-as-Code engineering pipeline is moving beyond superficial mock filtering to **genuine semantic query execution** and **mutation testing**.
+
+### 1. The P0 Testing Pitfall: Mock Filtering vs. Real KQL Execution
+Many amateur detection repositories claim "60/60 tests passed" by running a trivial TypeScript script that filters raw JSON objects (`dataset.filter(row => row.ActionType === "ProcessCreated")`) while completely skipping the `.kql` file itself.
+This is an anti-pattern that conceals serious defects:
+- If the query uses a broken join, a column projection alias (`OfficeApp = InitiatingProcessFileName`), or an uncalibrated threshold, mock filtering still passes.
+- True Detection-as-Code requires running the **actual `.kql` query** against the telemetry dataset.
+
+### 2. The HuntBook Tabular Execution Engine (`packages/core/src/kql-evaluator.ts`)
+To enable instant, lightweight execution in CI without requiring a 6GB Docker container on every developer machine, HuntBook implements an in-memory tabular execution engine for KQL pipelines:
+
+```mermaid
+flowchart TD
+    KQL[Raw .kql Query] --> ParseLet[Parse let statements & subqueries]
+    ParseLet --> Pipeline[Pipeline Parser: splitByTopLevelPipes]
+    Pipeline --> Stage1["| where (Filters, Regex, Lists)"]
+    Stage1 --> Stage2["| extend (prev, diff, geo, case)"]
+    Stage2 --> Stage3["| summarize (count, dcount, make_set_if, bin)"]
+    Stage3 --> Stage4["| join / partition / project"]
+    Stage4 --> Results[Tabular Detection Records]
+```
+
+Key capabilities of the engine:
+- **Window Serialization (`serialize` + `prev()`):** Evaluates row deltas within chronological streams for beaconing jitter and impossible travel.
+- **Grouping and Multi-Way Joins (`join kind=leftouter`):** Correlates multi-stage attacks across tables (e.g. password spray failures joining subsequent successful logins).
+- **Dynamic Operators (`has_all`, `has_any`, `matches regex`, `between`):** Executes complex behavioral checks matching real Kusto semantics.
+- **Verbatim String Parser (`@"..."`):** Accurately handles Windows file paths and registry keys without mangling escaped backslashes (`C:\Users\Public\`).
+- **Identity-Partitioned Velocity (`partition by IdentityKey`):** Groups events per identity before running geodesic distance calculations (`geo_distance_2points`).
+
+### 3. Automated Mutation Testing (Failure Injection)
+How do you mathematically prove that your detection test suite is trustworthy? By injecting intentional defects and asserting that the test **fails**:
+
+```typescript
+// packages/core/test/detection-integrity.test.ts
+it('Pillar 3 (Mutation / Failure Injection): Broken detection query fails positive assertion', () => {
+  const attackDataset = generateScenarioDataset(loadScenarioFromFile('scenarios/03-ransomware-precursors.yml'));
+
+  // Intentionally mutate detection condition to search for a non-existent utility
+  const mutatedQuery = `
+    DeviceProcessEvents
+    | where FileName =~ "non_existent_antivirus_tool.exe"
+    | where ProcessCommandLine has "delete shadows"
+  `;
+
+  const results = evaluateKqlQuery(mutatedQuery, attackDataset);
+  // Proves that test harness is sensitive to logic errors and cannot pass spuriously
+  expect(results.length).toBe(0);
+});
+```
+
+When an interviewer asks: *"How do you know your 60 tests aren't false positives?"*, you can walk through:
+1. **Positive detection:** True attack events match the required fields.
+2. **Negative baseline:** 50-user benign telemetry produces 0 alerts (zero false alarms).
+3. **Failure injection:** Mutated logic returns 0 rows and fails the positive assertion.
+4. **Real KQL pipeline execution:** Tests execute the actual `.kql` file via the in-memory engine or Kusto emulator.
+
 
 

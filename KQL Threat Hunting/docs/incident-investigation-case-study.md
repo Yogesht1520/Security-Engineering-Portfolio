@@ -1,20 +1,23 @@
-# End-to-End Threat Investigation Case Study: Operation "BlackShard"
+# Operation BlackShard — Simulated Enterprise Intrusion Investigation
 
-**Incident ID:** INC-2026-1105-01  
-**Severity:** High / Critical  
-**Target Organization:** Contoso Energy (`contoso.test`)  
-**Compromised Identity:** `alex.williams@contoso.test`  
-**Compromised Endpoint:** `FIN-WS-082.corp.contoso.test`  
-**Threat Actor Profile:** Financially motivated Ransomware Access Broker / Affiliate (FIN-style TTPs)  
+> [!NOTE]
+> **Simulation Notice:** This case study is a **synthetic tabletop & telemetry simulation** using RFC 5737 / RFC 2606 reserved test indicators (`contoso.test`, `198.51.100.0/24`, `203.0.113.0/24`). It demonstrates how HuntBook's KQL detections correlate across a multi-stage kill chain; no live tenant was impacted and no automated containment API was executed.
+
+**Simulation ID:** SIM-2026-1105-01  
+**Severity:** High / Critical (Simulated)  
+**Target Organization:** Contoso Energy (`contoso.test`, synthetic)  
+**Compromised Identity:** `alex.williams@contoso.test` (`UserId: 9a8b7c6d-1234-4abc-9def-0123456789ab`)  
+**Compromised Endpoint:** `FIN-WS-082.corp.contoso.test` (`DeviceId: d4e5f6a7-8901-4bcd-8ef0-1234567890cd`)  
+**Threat Actor Profile:** Simulated Financially Motivated Ransomware Access Broker / Affiliate (FIN-style TTPs)  
 **Author:** Yogesh Thakur  
 
 ---
 
 ## 1. Executive Summary
 
-On November 5, 2026, an adversary executed a multi-stage intrusion against Contoso Energy. The attack chain progressed from an external password spray against Microsoft Entra ID through credential compromise, phishing lure execution, local persistence, C2 callback, and recovery inhibition, culminating in an attempted ransomware mass encryption. 
+In this **simulated enterprise intrusion scenario**, an adversary executes a multi-stage attack chain against a synthetic organization (`contoso.test`). The modeled intrusion progresses from an external password spray against Microsoft Entra ID through credential compromise, phishing lure execution, local persistence, C2 callback, and recovery inhibition, culminating in a simulated ransomware mass-encryption attempt.
 
-Through proactive KQL threat hunting across Microsoft Sentinel (`SigninLogs`) and Defender XDR (`DeviceProcessEvents`, `DeviceNetworkEvents`, `DeviceFileEvents`, `DeviceRegistryEvents`), SOC analysts correlated the intrusion across cloud identity and endpoint boundaries, terminating the ransomware process tree and isolating the host before widespread data encryption occurred.
+Using HuntBook's KQL threat hunting queries across Microsoft Sentinel (`SigninLogs`) and Defender XDR (`DeviceProcessEvents`, `DeviceNetworkEvents`, `DeviceFileEvents`, `DeviceRegistryEvents`), an analyst can correlate the simulated intrusion across cloud identity and endpoint boundaries, identify the ransomware precursor activity, and plan a **conceptual host isolation** before widespread encryption occurs.
 
 ```mermaid
 flowchart TD
@@ -34,7 +37,7 @@ flowchart TD
     subgraph Impact["4. Pre-Ransomware & Impact"]
         C1 --> D1["Recovery Inhibition (T1490)\nvssadmin / bcdedit\nHunt: HB-RW-001 & HB-RW-003"]
         D1 --> D2["Mass File Rename Burst (T1486)\nExtension: .locked\nHunt: HB-RW-002"]
-        D2 --> E1["Containment & Automated Isolation\nDefender API IsolateDevice"]
+        D2 --> E1["Conceptual Response Step (Simulated)\nDefender API IsolateDevice (Not Executed Live)"]
     end
 ```
 
@@ -105,44 +108,51 @@ flowchart TD
 - **Telemetry Source:** Microsoft Defender XDR (`DeviceFileEvents`)
 - **Detection Hunt:** `HB-RW-002`
 - **Observed Behavior:** Process `svchost_update.exe` initiated a burst of 124 `FileRenamed` operations in under 3 minutes, converting `.docx`, `.xlsx`, and `.pdf` files to `.locked`.
-- **Containment:** Automated EDR alert triggered host network isolation via Defender API at 11:45:00 UTC, terminating the process tree and preventing spread to network SMB shares.
+- **Containment (Conceptual / Simulated Response Step):** In a live production deployment, an automated EDR detection rule would invoke the Microsoft Defender for Endpoint `IsolateDevice` API and terminate the process tree. *(Note: HuntBook is a local synthetic lab and does not call live Defender containment APIs.)*
 
 ---
 
 ## 3. The Golden Cross-Correlation Query
 
-In an enterprise SOC investigation, an analyst does not run 10 separate queries in isolation. This master KQL query unifies the identity and endpoint evidence into a single chronological attack narrative:
+> [!IMPORTANT]
+> **Execution Environment Requirement:** Combining `SigninLogs` (Microsoft Sentinel / Entra ID) with `Device*` tables (Microsoft Defender XDR) in a single `union` query requires **Microsoft Sentinel Unified Security Operations** or the **Microsoft Defender XDR data connector** streaming endpoint telemetry into the same Log Analytics workspace as `SigninLogs`. Standalone Defender XDR Advanced Hunting does not natively expose `SigninLogs` without Sentinel integration.
+
+In an enterprise SOC investigation, an analyst correlates stable identity and device identifiers (`UserId`, `DeviceId`, exact `DeviceName`) rather than fragile substring matches (`has`) to unify identity and endpoint evidence into a single chronological timeline:
 
 ```kql
-// Golden Investigation Query: Multi-Stage Incident Timeline
+// Golden Investigation Query: Multi-Stage Incident Timeline (Unified Sentinel + Defender XDR)
+let targetUserId = "9a8b7c6d-1234-4abc-9def-0123456789ab";
 let incidentUser = "alex.williams@contoso.test";
-let targetHost = "FIN-WS-082";
+let targetDeviceId = "d4e5f6a7-8901-4bcd-8ef0-1234567890cd";
+let targetHostFqdn = "FIN-WS-082.corp.contoso.test";
 let lookback = 24h;
-// 1. Identity Sign-in Telemetry
+// 1. Identity Sign-in Telemetry (Sentinel)
 let IdentityEvents = SigninLogs
 | where TimeGenerated > ago(lookback)
-| where UserPrincipalName =~ incidentUser
+| where UserId == targetUserId or UserPrincipalName =~ incidentUser
 | project Timestamp = TimeGenerated, Domain = "Identity", HostOrUser = UserPrincipalName,
           Activity = strcat("Sign-in: ", AppDisplayName, " (Result: ", ResultType, ")"),
           Details = strcat("IP: ", IPAddress, " | Risk: ", RiskDetail, " | Loc: ", Location);
-// 2. Endpoint Process Execution
+// 2. Endpoint Process Execution (Defender XDR)
 let ProcessEvents = DeviceProcessEvents
 | where Timestamp > ago(lookback)
-| where DeviceName has targetHost or AccountName has "alex.williams"
+| where DeviceId == targetDeviceId or DeviceName =~ targetHostFqdn
 | project Timestamp, Domain = "Process", HostOrUser = DeviceName,
           Activity = strcat("Execution: ", FileName),
           Details = strcat("Cmd: ", ProcessCommandLine, " | Parent: ", InitiatingProcessFileName);
-// 3. Network C2 Callbacks
+// 3. Network C2 Callbacks (Defender XDR)
 let NetworkEvents = DeviceNetworkEvents
 | where Timestamp > ago(lookback)
-| where DeviceName has targetHost and ActionType == "ConnectionSuccess" and not(ipv4_is_private(RemoteIP))
+| where (DeviceId == targetDeviceId or DeviceName =~ targetHostFqdn)
+    and ActionType == "ConnectionSuccess" and not(ipv4_is_private(RemoteIP))
 | project Timestamp, Domain = "Network", HostOrUser = DeviceName,
           Activity = strcat("Outbound: ", RemoteIP, ":", RemotePort),
           Details = strcat("Process: ", InitiatingProcessFileName, " | URL: ", RemoteUrl);
-// 4. File Modification & Renames
+// 4. File Modification & Renames (Defender XDR)
 let FileEvents = DeviceFileEvents
 | where Timestamp > ago(lookback)
-| where DeviceName has targetHost and ActionType in ("FileCreated", "FileRenamed")
+| where (DeviceId == targetDeviceId or DeviceName =~ targetHostFqdn)
+    and ActionType in ("FileCreated", "FileRenamed")
 | project Timestamp, Domain = "File", HostOrUser = DeviceName,
           Activity = strcat(ActionType, ": ", FileName),
           Details = strcat("PrevName: ", PreviousFileName, " | Process: ", InitiatingProcessFileName);
@@ -194,11 +204,9 @@ union IdentityEvents, ProcessEvents, NetworkEvents, FileEvents
 
 When interviewing for Threat Researcher, Detection Engineer, or Lead SOC roles, present this case study using the **CAR (Context, Action, Result)** method:
 
-> *"In HuntBook, our detections are not treated as isolated rules. We designed an end-to-end multi-stage attack case study modeling a complete human-operated intrusion:
+> *"In HuntBook, our detections are not treated as isolated rules. We designed a simulated end-to-end multi-stage attack case study modeling a complete human-operated intrusion:*
 >
-> 1. **Context:** An adversary conducted an external password spray against 40 accounts in Entra ID, successfully compromising a finance user via Tor. The adversary then delivered a macro document that spawned PowerShell, established registry Run key persistence, and began HTTPS C2 beaconing.
-> 2. **Action:** Rather than running disconnected queries, we designed a unified chronological correlation query joining `SigninLogs`, `DeviceProcessEvents`, `DeviceNetworkEvents`, and `DeviceFileEvents`. When the implant attempted recovery inhibition (`vssadmin delete shadows` and `bcdedit recoveryenabled no`) followed by a mass file rename burst, our hunts detected the precursors before widespread encryption.
-> 3. **Result:** The host was isolated via automated API within 60 seconds of the rename burst, preventing lateral movement over SMB and saving enterprise file shares.
->
-> This demonstrates how our Detection-as-Code library provides full kill-chain coverage across identity, endpoint, network, and impact."*
+> *1. **Context:** In our simulation, an adversary conducts an external password spray against 40 synthetic accounts in Entra ID, compromises a finance user via Tor, delivers a macro document that spawns PowerShell, establishes registry Run key persistence, and initiates HTTPS C2 beaconing.*
+> *2. **Action:** Rather than running disconnected queries, we designed a unified chronological correlation query using stable `UserId` and `DeviceId` identifiers across `SigninLogs`, `DeviceProcessEvents`, `DeviceNetworkEvents`, and `DeviceFileEvents` (assuming a Unified Security Operations / Sentinel workspace). When the simulated implant attempts recovery inhibition (`vssadmin delete shadows` and `bcdedit recoveryenabled no`) followed by a mass file rename burst, our hunts detect the precursors before widespread encryption.*
+> *3. **Result (Conceptual Response):** In a production deployment, these detections would trigger automated host isolation via the Defender API prior to SMB lateral movement. In HuntBook, this workflow is validated against deterministic synthetic telemetry, while live tenant validation remains a future step."*
 

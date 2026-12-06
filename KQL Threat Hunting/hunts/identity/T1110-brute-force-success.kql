@@ -17,19 +17,22 @@ let BruteForceFailures = SigninLogs
     FailureCount = count(),
     FirstFailure = min(TimeGenerated),
     LastFailure = max(TimeGenerated),
-    FailureIPs = make_set(IPAddress, 5)
-    by UserPrincipalName, bin(TimeGenerated, window)
-| where FailureCount >= minFailures;
+    FailureIPs = make_set(IPAddress, 5),
+    TargetApps = make_set(AppDisplayName, 5)
+    by UserPrincipalName, FailureWindow = bin(TimeGenerated, window)
+| where FailureCount >= minFailures
+| extend BurstClusterId = strcat(UserPrincipalName, "_", tostring(FailureWindow));
 let SuccessfulLogins = SigninLogs
 | where TimeGenerated > ago(lookback)
 | where ResultType == "0"
-| project SuccessTime = TimeGenerated, UserPrincipalName, SuccessIP = IPAddress, AppDisplayName, UserAgent;
+| project SuccessTime = TimeGenerated, UserPrincipalName, SuccessIP = IPAddress, SuccessApp = AppDisplayName, UserAgent;
 BruteForceFailures
 | join kind=inner (
     SuccessfulLogins
 ) on UserPrincipalName
 | where SuccessTime between (LastFailure .. (LastFailure + followUpWindow))
 | extend SuccessFromAttackIP = set_has_element(FailureIPs, SuccessIP)
-| project UserPrincipalName, FailureCount, FirstFailure, LastFailure, 
-          SuccessTime, SuccessIP, FailureIPs, SuccessFromAttackIP, AppDisplayName, UserAgent
+| extend OutcomeTag = iff(SuccessFromAttackIP, "Direct Compromise Lead (Same IP)", "Investigative Lead (Different IP)")
+| project FailureWindow, BurstClusterId, UserPrincipalName, OutcomeTag, FailureCount,
+          FirstFailure, LastFailure, SuccessTime, SuccessIP, FailureIPs, SuccessApp, UserAgent
 | order by LastFailure desc

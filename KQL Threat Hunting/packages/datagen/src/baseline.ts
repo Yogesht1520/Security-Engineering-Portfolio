@@ -1,6 +1,7 @@
 import { faker } from '@faker-js/faker';
 
 export interface UserEntity {
+  id: string;
   upn: string;
   name: string;
   ip: string;
@@ -19,6 +20,7 @@ export function generateBenignUsers(count: number, seed: number): UserEntity[] {
     const firstName = faker.person.firstName();
     const lastName = faker.person.lastName();
     users.push({
+      id: faker.string.uuid(),
       upn: `user${pad}@contoso.test`,
       name: `${firstName} ${lastName}`,
       ip: `${internalSubnet}${10 + (i % 240)}`,
@@ -47,7 +49,7 @@ export function generateBaselineSigninLogs(
       events.push({
         TimeGenerated: eventTime,
         UserPrincipalName: user.upn,
-        UserId: faker.string.uuid(),
+        UserId: user.id,
         IPAddress: user.ip,
         ResultType: "0",
         ResultDescription: "Success",

@@ -15,10 +15,12 @@ attack:
 severity: high
 hypothesis: >
   An adversary with valid credentials spams MFA push prompts to the victim's mobile device
-  until the fatigued user clicks approve or enters a verification code.
+  until the fatigued user clicks approve or enters a verification code. In production, result code 500121
+  serves as a high-fidelity hypothesis requiring correlation with the underlying authentication details.
 logic_summary: >
-  Aggregates SigninLogs for Entra ID MFA failures (code 500121) grouped by user in 20-minute windows,
-  alerting when 3 or more denials occur immediately before a successful login.
+  Detection hypothesis that aggregates SigninLogs for Entra ID MFA failures (code 500121 or denial descriptions)
+  grouped by user in 20-minute windows, correlating with a subsequent successful login within a 30-minute sliding
+  follow-up window. Result code 500121 and generic descriptions require analyst verification of underlying MFA details.
 parameters:
   - name: lookback
     default: 1d
@@ -39,6 +41,7 @@ tuning:
   - Enforce Entra ID number matching to eliminate blind push approvals
   - "Correlate source IP: alert primarily if the successful login originates from an IP different from the user's regular device"
 triage_steps:
+  - Verify MfaDetail and AuthenticationDetails on the SigninLogs events to confirm user-denied push notifications rather than expired tokens or connectivity drops
   - Contact the employee to ask if they approved an unexpected MFA prompt
   - Check the source IP and geolocation of the successful login
   - Review AuditLogs for privileged changes made during the newly authenticated session

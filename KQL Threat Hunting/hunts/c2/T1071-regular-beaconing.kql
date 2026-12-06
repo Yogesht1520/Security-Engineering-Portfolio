@@ -4,7 +4,8 @@
 //
 // Description: Detects regular interval network callbacks (beacons) from endpoint processes
 // to external remote IPs by calculating inter-connection time deltas and the coefficient of
-// variation (jitter ratio) using KQL window serialization (serialize and prev) grouped per process.
+// variation (jitter ratio) using per-identity/destination partition serialization (partition by + serialize + prev)
+// keyed by unique process instance (FileName + PID + CreationTime).
 
 let lookback = 24h;
 let minConnections = 15;
@@ -13,20 +14,20 @@ DeviceNetworkEvents
 | where Timestamp > ago(lookback)
 | where ActionType == "ConnectionSuccess"
 | where not(ipv4_is_private(RemoteIP))
-| project Timestamp, DeviceName, InitiatingProcessFileName, RemoteIP, RemotePort, RemoteUrl
-| sort by DeviceName asc, InitiatingProcessFileName asc, RemoteIP asc, RemotePort asc, Timestamp asc
-| serialize
-| extend PrevDevice = prev(DeviceName),
-         PrevProc = prev(InitiatingProcessFileName),
-         PrevIP = prev(RemoteIP),
-         PrevPort = prev(RemotePort),
-         PrevTime = prev(Timestamp)
-| extend TimeDelta = datetime_diff('second', Timestamp, PrevTime)
-| where DeviceName == PrevDevice 
-    and InitiatingProcessFileName == PrevProc 
-    and RemoteIP == PrevIP 
-    and RemotePort == PrevPort 
-    and TimeDelta > 0
+| extend ProcessInstance = strcat(
+    InitiatingProcessFileName,
+    "_PID:", tostring(InitiatingProcessId),
+    "_Created:", coalesce(tostring(InitiatingProcessCreationTime), "unknown")
+)
+| extend PartitionKey = strcat(DeviceName, "|", ProcessInstance, "|", RemoteIP, "|", tostring(RemotePort))
+| project Timestamp, PartitionKey, DeviceName, ProcessInstance, InitiatingProcessFileName, InitiatingProcessId, InitiatingProcessCreationTime, RemoteIP, RemotePort, RemoteUrl
+| partition by PartitionKey (
+    order by Timestamp asc
+    | serialize
+    | extend PrevTime = prev(Timestamp)
+    | extend TimeDelta = datetime_diff('second', Timestamp, PrevTime)
+    | where isnotnull(PrevTime) and TimeDelta > 0
+)
 | summarize 
     FirstSeen = min(Timestamp),
     LastSeen = max(Timestamp),
@@ -36,10 +37,10 @@ DeviceNetworkEvents
     MinDelta = min(TimeDelta),
     MaxDelta = max(TimeDelta),
     RemoteUrls = make_set(RemoteUrl, 3)
-    by DeviceName, InitiatingProcessFileName, RemoteIP, RemotePort
+    by DeviceName, ProcessInstance, InitiatingProcessFileName, RemoteIP, RemotePort
 | where TotalConnections >= minConnections
 | extend JitterRatio = iff(AvgDelta > 0, round(StdDevDelta / AvgDelta, 3), 1.0)
 | where JitterRatio <= maxJitterRatio
-| project FirstSeen, LastSeen, DeviceName, InitiatingProcessFileName, RemoteIP, RemotePort, RemoteUrls,
+| project FirstSeen, LastSeen, DeviceName, ProcessInstance, InitiatingProcessFileName, RemoteIP, RemotePort, RemoteUrls,
           TotalConnections, AvgDelta, StdDevDelta, JitterRatio
 | order by JitterRatio asc, TotalConnections desc

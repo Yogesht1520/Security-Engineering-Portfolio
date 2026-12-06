@@ -13,7 +13,8 @@ import {
   HuntTestCase,
   buildCatalog,
   buildCoverage,
-  exportSentinelAnalyticsRule
+  exportSentinelAnalyticsRule,
+  evaluateKqlQuery
 } from '@huntbook/core';
 import { loadScenarioFromFile, generateScenarioDataset } from '@huntbook/datagen';
 
@@ -247,33 +248,52 @@ program
           'scenario-03': '03-ransomware-precursors.yml'
         };
 
+        const kqlFile = yamlFile.replace(/\.hunt\.yml$/, '.kql');
+        const queryText = fs.existsSync(kqlFile) ? fs.readFileSync(kqlFile, 'utf8') : '';
+
         let rows: Record<string, any>[] = [];
+        const execStartTime = Date.now();
+
         if (t.dataset === 'baseline') {
-          rows = [];
+          // Generate realistic benign baseline telemetry (50 users, zero attacks)
+          const baselineDataset = generateScenarioDataset({
+            id: 'baseline',
+            title: 'Benign Enterprise Baseline Noise',
+            seed: 1337,
+            window: { start: '2026-11-05T00:00:00Z', duration: '24h' },
+            baseline: {
+              users: 50,
+              tables: ['SigninLogs', 'DeviceProcessEvents', 'CloudAppEvents', 'DeviceRegistryEvents']
+            },
+            steps: []
+          });
+
+          // Execute actual KQL query against the benign telemetry
+          rows = evaluateKqlQuery(queryText, baselineDataset);
         } else if (scMap[t.dataset]) {
           const scPath = path.resolve(rootDir, 'scenarios', scMap[t.dataset]);
           const scenario = loadScenarioFromFile(scPath);
           const dataset = generateScenarioDataset(scenario);
-          const primaryTable = hunt.tables[0];
-          const allRows = dataset.get(primaryTable) || [];
 
-          if (t.expect.contains) {
-            rows = allRows.filter((r: any) => {
-              return Object.entries(t.expect.contains!).every(([k, v]) => {
-                return r[k] !== undefined && String(r[k]).toLowerCase().includes(String(v).toLowerCase());
-              });
-            });
+          if (isOnline) {
+            try {
+              rows = await kusto.executeQuery(queryText);
+            } catch {
+              rows = evaluateKqlQuery(queryText, dataset);
+            }
           } else {
-            rows = allRows;
+            // Execute actual KQL query against attack telemetry
+            rows = evaluateKqlQuery(queryText, dataset);
           }
         }
 
+        const durationMs = Date.now() - execStartTime;
         const assertion = evaluateAssertions(rows, t.expect);
         if (assertion.passed) {
-          console.log(pc.green(`✔ PASS (${rows.length} rows matched)`));
+          console.log(pc.green(`✔ PASS (${rows.length} rows matched in ${durationMs}ms)`));
           passedTests++;
         } else {
-          console.log(pc.red(`✖ FAIL`));
+          console.log(pc.red(`✖ FAIL (${rows.length} rows in ${durationMs}ms)`));
           for (const err of assertion.errors) {
             console.log(pc.red(`    - ${err}`));
           }

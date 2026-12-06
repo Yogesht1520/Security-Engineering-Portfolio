@@ -4,7 +4,7 @@
 //
 // Description: Detects consecutive successful sign-ins for the same identity from distant
 // geographic locations within an unrealistic timeframe, calculating geodesic distance and
-// implied travel speed (> 800 km/h), with country-delta fallback for missing coordinates.
+// implied travel speed (> 800 km/h) partitioned per identity key.
 
 let lookback = 1d;
 let maxTravelHours = 24.0;
@@ -17,26 +17,27 @@ SigninLogs
 | extend Lat = todouble(LocationDetails.geoCoordinates.latitude),
          Lon = todouble(LocationDetails.geoCoordinates.longitude)
 | project TimeGenerated, IdentityKey, UserId, UserPrincipalName, IPAddress, Location, Lat, Lon, AppDisplayName, UserAgent
-| order by IdentityKey asc, TimeGenerated asc
-| serialize
-| extend PrevIdentity = prev(IdentityKey),
-         PrevLocation = prev(Location),
-         PrevIP = prev(IPAddress),
-         PrevTime = prev(TimeGenerated),
-         PrevApp = prev(AppDisplayName),
-         PrevLat = prev(Lat),
-         PrevLon = prev(Lon)
-| where IdentityKey == PrevIdentity and IPAddress != PrevIP
-| extend TimeDeltaHours = datetime_diff('second', TimeGenerated, PrevTime) / 3600.0
-| where TimeDeltaHours > 0 and TimeDeltaHours <= maxTravelHours
-| extend CalculatedDistanceKm = iff(
-    isnotnull(Lat) and isnotnull(PrevLat) and (Lat != PrevLat or Lon != PrevLon),
-    geo_distance_2points(Lat, Lon, PrevLat, PrevLon) / 1000.0,
-    real(null)
+| partition by IdentityKey (
+    order by TimeGenerated asc
+    | serialize
+    | extend PrevLocation = prev(Location),
+             PrevIP = prev(IPAddress),
+             PrevTime = prev(TimeGenerated),
+             PrevApp = prev(AppDisplayName),
+             PrevLat = prev(Lat),
+             PrevLon = prev(Lon)
+    | where IPAddress != PrevIP and isnotempty(PrevIP)
+    | extend TimeDeltaHours = datetime_diff('second', TimeGenerated, PrevTime) / 3600.0
+    | where TimeDeltaHours > 0 and TimeDeltaHours <= maxTravelHours
+    | extend CalculatedDistanceKm = iff(
+        isnotnull(Lat) and isnotnull(PrevLat) and (Lat != PrevLat or Lon != PrevLon),
+        geo_distance_2points(Lat, Lon, PrevLat, PrevLon) / 1000.0,
+        real(null)
+    )
+    | extend TravelSpeedKph = iff(TimeDeltaHours > 0 and isnotnull(CalculatedDistanceKm), round(CalculatedDistanceKm / TimeDeltaHours, 1), real(null))
+    | where TravelSpeedKph > maxAirplaneSpeedKph 
+        or (isnull(TravelSpeedKph) and Location != PrevLocation and TimeDeltaHours <= 1.0)
 )
-| extend TravelSpeedKph = iff(TimeDeltaHours > 0 and isnotnull(CalculatedDistanceKm), round(CalculatedDistanceKm / TimeDeltaHours, 1), real(null))
-| where TravelSpeedKph > maxAirplaneSpeedKph 
-    or (isnull(TravelSpeedKph) and Location != PrevLocation and TimeDeltaHours <= 1.0)
 | project TimeGenerated, PrevTime, UserPrincipalName, UserId,
           CurrentLocation = Location, PrevLocation,
           CurrentIP = IPAddress, PrevIP,
