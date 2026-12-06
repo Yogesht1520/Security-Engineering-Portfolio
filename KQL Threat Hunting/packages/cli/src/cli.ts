@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
 import { Command } from 'commander';
 import pc from 'picocolors';
 import YAML from 'yaml';
@@ -232,6 +233,17 @@ program
     let baselinePassed = 0;
     let kustoExecutions = 0;
     let baselineTableCounts: Record<string, number> | null = null;
+    const reportResults: Array<{
+      huntId: string;
+      dataset: string;
+      type: 'attack' | 'baseline';
+      tables: string[];
+      passed: boolean;
+      matchedRows: number;
+      durationMs: number;
+      engine: 'kusto-emulator' | 'in-memory-kql-interpreter';
+      errors: string[];
+    }> = [];
 
     for (const yamlFile of huntFiles) {
       const content = fs.readFileSync(yamlFile, 'utf8');
@@ -319,6 +331,17 @@ program
 
         const durationMs = Date.now() - execStartTime;
         const assertion = evaluateAssertions(rows, t.expect);
+        reportResults.push({
+          huntId: hunt.id,
+          dataset: t.dataset,
+          type: isBaseline ? 'baseline' : 'attack',
+          tables: hunt.tables || [],
+          passed: assertion.passed,
+          matchedRows: rows.length,
+          durationMs,
+          engine: isOnline ? 'kusto-emulator' : 'in-memory-kql-interpreter',
+          errors: assertion.errors
+        });
         if (assertion.passed) {
           console.log(pc.green(`✔ PASS (${rows.length} rows matched in ${durationMs}ms)`));
           passedTests++;
@@ -348,6 +371,50 @@ program
       for (const [tbl, cnt] of Object.entries(baselineTableCounts).sort()) {
         console.log(`    - ${tbl}: ${cnt} rows`);
       }
+    }
+
+    if (!options.hunt) {
+      let commitSha = process.env.GITHUB_SHA || 'unknown';
+      if (commitSha === 'unknown') {
+        try {
+          commitSha = execSync('git rev-parse HEAD', { cwd: rootDir, encoding: 'utf8' }).trim();
+        } catch {
+          // ignore if git is unavailable
+        }
+      }
+      const reportDir = path.resolve(rootDir, 'reports');
+      fs.mkdirSync(reportDir, { recursive: true });
+      const reportPath = path.join(reportDir, 'latest-validation.json');
+      fs.writeFileSync(
+        reportPath,
+        JSON.stringify(
+          {
+            commitSha,
+            executedAt: new Date().toISOString(),
+            validationEnvironment: {
+              engine: isOnline ? 'kusto-emulator' : 'in-memory-kql-interpreter',
+              nodeVersion: process.version,
+              platform: process.platform
+            },
+            baselineSeed: 1337,
+            summary: {
+              huntsEvaluated: totalHunts,
+              totalAssertions: totalTests,
+              passedAssertions: passedTests,
+              failedAssertions: totalTests - passedTests,
+              positiveAttackAssertions: { passed: attackPassed, total: attackTotal },
+              benignBaselineAssertions: { passed: baselinePassed, total: baselineTotal },
+              realKustoExecutions: kustoExecutions
+            },
+            benignEventsPerTable: baselineTableCounts || {},
+            results: reportResults
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+      console.log(pc.dim(`\n📄 Wrote validation report -> ${path.relative(rootDir, reportPath)}`));
     }
 
     if (passedTests < totalTests) {

@@ -103,8 +103,11 @@ export async function runQueryInKustoEmulator(
 }
 
 function matchesExpectedValue(actual: any, expected: any): boolean {
-  if (expected === null || expected === undefined) {
-    return actual === null || actual === undefined;
+  if (expected === null) {
+    return actual === null;
+  }
+  if (expected === undefined) {
+    return actual === undefined;
   }
 
   // Explicit assertion operators when needed (e.g. { $contains: "..." }, { $gte: 10 })
@@ -112,8 +115,8 @@ function matchesExpectedValue(actual: any, expected: any): boolean {
     const keys = Object.keys(expected);
     if (keys.some(k => k.startsWith('$'))) {
       if ('$contains' in expected) {
-        if (actual === null || actual === undefined) return false;
-        return String(actual).toLowerCase().includes(String(expected.$contains).toLowerCase());
+        if (typeof actual !== 'string' || typeof expected.$contains !== 'string') return false;
+        return actual.toLowerCase().includes(expected.$contains.toLowerCase());
       }
       if ('$gte' in expected) {
         const num = Number(actual);
@@ -125,7 +128,7 @@ function matchesExpectedValue(actual: any, expected: any): boolean {
       }
     }
 
-    // Dynamic object structural equality
+    // Dynamic object partial structural matching (verifies expected keys while permitting additional keys)
     if (typeof actual !== 'object' || actual === null || Array.isArray(actual)) return false;
     const expKeys = Object.keys(expected);
     return expKeys.every(k => matchesExpectedValue(actual[k], expected[k]));

@@ -71,7 +71,7 @@ export function generateBaselineSigninLogs(
       events.push({
         TimeGenerated: typoTime,
         UserPrincipalName: user.upn,
-        UserId: faker.string.uuid(),
+        UserId: user.id,
         IPAddress: user.ip,
         ResultType: "50126",
         ResultDescription: "Error validating credentials due to invalid username or password.",
@@ -84,6 +84,61 @@ export function generateBaselineSigninLogs(
         ConditionalAccessStatus: "failure"
       });
     }
+  }
+
+  // Shared corporate NAT egress (5 users sharing one corporate NAT IP, each signing in cleanly)
+  const corpNatIp = '198.51.100.250';
+  for (const user of users.slice(0, 5)) {
+    events.push({
+      TimeGenerated: new Date(startTime.getTime() + 75 * 60_000).toISOString(),
+      UserPrincipalName: user.upn,
+      UserId: user.id,
+      IPAddress: corpNatIp,
+      ResultType: "0",
+      ResultDescription: "Success",
+      AppDisplayName: "Microsoft Teams",
+      AppId: faker.string.uuid(),
+      UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      Location: user.country,
+      LocationDetails: { countryOrRegion: user.country, city: "Seattle" },
+      DeviceDetail: { deviceId: faker.string.uuid(), operatingSystem: "Windows 11" },
+      ConditionalAccessStatus: "success"
+    });
+  }
+
+  // Legitimate VPN reconnect (same user, nearby city > 4h apart, below 800 km/h)
+  if (users.length > 0) {
+    const vpnUser = users[0];
+    events.push({
+      TimeGenerated: new Date(startTime.getTime() + 30 * 60_000).toISOString(),
+      UserPrincipalName: vpnUser.upn,
+      UserId: vpnUser.id,
+      IPAddress: vpnUser.ip,
+      ResultType: "0",
+      ResultDescription: "Success",
+      AppDisplayName: "Microsoft Teams",
+      AppId: faker.string.uuid(),
+      UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      Location: "US",
+      LocationDetails: { countryOrRegion: "US", city: "Seattle", geoCoordinates: { latitude: 47.6062, longitude: -122.3321 } },
+      DeviceDetail: { deviceId: faker.string.uuid(), operatingSystem: "Windows 11" },
+      ConditionalAccessStatus: "success"
+    });
+    events.push({
+      TimeGenerated: new Date(startTime.getTime() + 300 * 60_000).toISOString(),
+      UserPrincipalName: vpnUser.upn,
+      UserId: vpnUser.id,
+      IPAddress: '198.51.100.251',
+      ResultType: "0",
+      ResultDescription: "Success",
+      AppDisplayName: "SharePoint Online",
+      AppId: faker.string.uuid(),
+      UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      Location: "US",
+      LocationDetails: { countryOrRegion: "US", city: "Bellevue", geoCoordinates: { latitude: 47.6101, longitude: -122.2015 } },
+      DeviceDetail: { deviceId: faker.string.uuid(), operatingSystem: "Windows 11" },
+      ConditionalAccessStatus: "success"
+    });
   }
 
   return events;
@@ -129,6 +184,26 @@ export function generateBaselineProcessEvents(
       });
     }
   }
+
+  // Approved software deployment (msiexec) and scheduled enterprise administration
+  events.push({
+    Timestamp: new Date(startTime.getTime() + 40 * 60_000).toISOString(),
+    DeviceId: faker.string.uuid(),
+    DeviceName: 'MGMT-01.corp.contoso.test',
+    ActionType: 'ProcessCreated',
+    FileName: 'msiexec.exe',
+    FolderPath: 'C:\\Windows\\System32\\msiexec.exe',
+    SHA256: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+    ProcessCommandLine: 'msiexec.exe /i \\\\corp-dfs\\software\\ContosoAgent.msi /qn',
+    ProcessIntegrityLevel: 'High',
+    ProcessTokenElevation: 'TokenElevationTypeFull',
+    AccountName: 'svc_sccm',
+    AccountDomain: 'CONTOSO',
+    InitiatingProcessFileName: 'CcmExec.exe',
+    InitiatingProcessCommandLine: 'C:\\Windows\\CCM\\CcmExec.exe',
+    InitiatingProcessParentFileName: 'services.exe',
+    InitiatingProcessAccountName: 'SYSTEM'
+  });
 
   return events;
 }

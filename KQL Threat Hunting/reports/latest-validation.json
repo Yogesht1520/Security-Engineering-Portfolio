@@ -1,0 +1,821 @@
+{
+  "commitSha": "469eab2bdad1a20f628fe722e0a5ef5f5bf166e4",
+  "executedAt": "2026-12-06T16:12:43.641Z",
+  "validationEnvironment": {
+    "engine": "in-memory-kql-interpreter",
+    "nodeVersion": "v22.15.1",
+    "platform": "win32"
+  },
+  "baselineSeed": 1337,
+  "summary": {
+    "huntsEvaluated": 30,
+    "totalAssertions": 60,
+    "passedAssertions": 60,
+    "failedAssertions": 0,
+    "positiveAttackAssertions": {
+      "passed": 30,
+      "total": 30
+    },
+    "benignBaselineAssertions": {
+      "passed": 30,
+      "total": 30
+    },
+    "realKustoExecutions": 0
+  },
+  "benignEventsPerTable": {
+    "SigninLogs": 186,
+    "DeviceProcessEvents": 253,
+    "CloudAppEvents": 92,
+    "DeviceRegistryEvents": 15,
+    "DeviceNetworkEvents": 111,
+    "DeviceFileEvents": 30,
+    "DeviceEvents": 20,
+    "DeviceLogonEvents": 17,
+    "AzureActivity": 11,
+    "AuditLogs": 11,
+    "EmailAttachmentInfo": 15,
+    "UrlClickEvents": 15
+  },
+  "results": [
+    {
+      "huntId": "HB-C2-001",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceNetworkEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 90,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-C2-001",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceNetworkEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 83,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-CL-003",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 59,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-CL-003",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 48,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-CL-004",
+      "dataset": "scenario-03",
+      "type": "attack",
+      "tables": [
+        "AzureActivity"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 20,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-CL-004",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "AzureActivity"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 36,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-CL-002",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "AuditLogs"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 20,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-CL-002",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "AuditLogs"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 30,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-CL-001",
+      "dataset": "scenario-03",
+      "type": "attack",
+      "tables": [
+        "CloudAppEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 37,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-CL-001",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "CloudAppEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 43,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EM-003",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "CloudAppEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 33,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EM-003",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "CloudAppEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 32,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EM-001",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "EmailAttachmentInfo"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 22,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EM-001",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "EmailAttachmentInfo"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 29,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EM-002",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "UrlClickEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 21,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EM-002",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "UrlClickEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 32,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-004",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 27,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-004",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 44,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-002",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 26,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-002",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 44,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-006",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 16,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-006",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 28,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-003",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 29,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-003",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 60,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-001",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 2,
+      "durationMs": 32,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-001",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 51,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-005",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceRegistryEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 19,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-EP-005",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceRegistryEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 26,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-003",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 3,
+      "durationMs": 83,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-003",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 82,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-005",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 64,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-005",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 60,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-006",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "AuditLogs"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 20,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-006",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "AuditLogs"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 40,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-002",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 3,
+      "durationMs": 55,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-002",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 54,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-001",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 76,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-001",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 62,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-004",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 83,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-ID-004",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "SigninLogs"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 72,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-LM-001",
+      "dataset": "scenario-01",
+      "type": "attack",
+      "tables": [
+        "DeviceLogonEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 25,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-LM-001",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceLogonEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 26,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-LM-003",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceNetworkEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 26,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-LM-003",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceNetworkEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 37,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-LM-002",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 49,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-LM-002",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 66,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-PS-002",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 25,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-PS-002",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 47,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-PS-003",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 22,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-PS-003",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 31,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-PS-004",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 14,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-PS-004",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 27,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-PS-001",
+      "dataset": "scenario-02",
+      "type": "attack",
+      "tables": [
+        "DeviceRegistryEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 17,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-PS-001",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceRegistryEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 32,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-RW-002",
+      "dataset": "scenario-03",
+      "type": "attack",
+      "tables": [
+        "DeviceFileEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 22,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-RW-002",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceFileEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 29,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-RW-003",
+      "dataset": "scenario-03",
+      "type": "attack",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 1,
+      "durationMs": 29,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-RW-003",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 49,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-RW-001",
+      "dataset": "scenario-03",
+      "type": "attack",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 3,
+      "durationMs": 66,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    },
+    {
+      "huntId": "HB-RW-001",
+      "dataset": "baseline",
+      "type": "baseline",
+      "tables": [
+        "DeviceProcessEvents"
+      ],
+      "passed": true,
+      "matchedRows": 0,
+      "durationMs": 119,
+      "engine": "in-memory-kql-interpreter",
+      "errors": []
+    }
+  ]
+}

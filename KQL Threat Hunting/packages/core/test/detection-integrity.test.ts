@@ -712,6 +712,134 @@ describe('Detection Integrity & Mutation Testing', () => {
       const rows = evaluateKqlQuery(query, baselineDs);
       expect(rows.length, `${hunt.id} triggered false positive on benign baseline`).toBe(0);
     }
+
+    // Distinct null vs undefined (missing field) and strict string $contains checks
+    expect(evaluateAssertions([{ Extra: undefined }], { min_rows: 1, contains: { Extra: null } }).passed).toBe(false);
+    expect(evaluateAssertions([{ Extra: null }], { min_rows: 1, contains: { Extra: null } }).passed).toBe(true);
+    expect(evaluateAssertions([{ Obj: { a: 1 } }], { min_rows: 1, contains: { Obj: { $contains: '1' } } }).passed).toBe(false);
+  });
+
+  it('P1 Multi-Seed Baseline Robustness: all 30 hunts produce 0 alerts across 5 deterministic seeds', () => {
+    const seeds = [1337, 2026, 4242, 9001, 12345];
+    const huntsDir = path.join(rootDir, 'hunts');
+    const huntYamlFiles: string[] = [];
+    function walk(dir: string) {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.hunt.yml')) huntYamlFiles.push(full);
+      }
+    }
+    walk(huntsDir);
+
+    const parsedHunts = huntYamlFiles.map(f => ({
+      id: (YAML.parse(fs.readFileSync(f, 'utf8')) as any).id,
+      query: fs.readFileSync(f.replace(/\.hunt\.yml$/, '.kql'), 'utf8')
+    }));
+
+    for (const seed of seeds) {
+      const ds = generateScenarioDataset({
+        id: `baseline-${seed}`,
+        title: `Benign Baseline Seed ${seed}`,
+        seed,
+        window: { start: '2026-11-05T00:00:00Z', duration: '24h' },
+        baseline: { users: 50, tables: [...ALL_BASELINE_TABLES] },
+        steps: []
+      });
+
+      for (const hunt of parsedHunts) {
+        const rows = evaluateKqlQuery(hunt.query, ds);
+        expect(rows.length, `${hunt.id} fired on benign seed ${seed}`).toBe(0);
+      }
+    }
+  });
+
+  it('P1 Threshold-Boundary & Adversarial Benign Tests: exact below/above thresholds behave as designed', () => {
+    // 1. C2 Beaconing (HB-C2-001): 14 intervals (< 15) -> 0; 16 high-jitter intervals (> 0.35) -> 0; 15 regular intervals -> 1
+    const c2Query = fs.readFileSync(path.join(rootDir, 'hunts/c2/T1071-regular-beaconing.kql'), 'utf8');
+    const makeBeacons = (deltasMs: number[]) => {
+      let t = Date.parse('2026-11-05T08:00:00.000Z');
+      return deltasMs.map((d, i) => {
+        t += d;
+        return {
+          Timestamp: new Date(t).toISOString(),
+          DeviceName: 'WS-BOUNDARY.contoso.test',
+          ActionType: 'ConnectionSuccess',
+          InitiatingProcessFileName: 'agent.exe',
+          InitiatingProcessId: 500,
+          InitiatingProcessCreationTime: '2026-11-05T07:59:00.000Z',
+          RemoteIP: '203.0.113.88',
+          RemotePort: 443,
+          RemoteUrl: 'https://cdn.example'
+        };
+      });
+    };
+    // 15 timestamps = 14 intervals (< minConnections 15) -> 0 rows
+    expect(evaluateKqlQuery(c2Query, new Map([['DeviceNetworkEvents', makeBeacons(Array(15).fill(60_000))]])).length).toBe(0);
+    // 17 timestamps = 16 intervals with excessive jitter (CV > 0.35) -> 0 rows
+    const noisyDeltas = [10000, 180000, 5000, 240000, 15000, 300000, 8000, 210000, 12000, 250000, 7000, 190000, 9000, 270000, 11000, 220000, 6000];
+    expect(evaluateKqlQuery(c2Query, new Map([['DeviceNetworkEvents', makeBeacons(noisyDeltas)]])).length).toBe(0);
+    // 16 timestamps = 15 intervals with 0 jitter -> 1 row
+    expect(evaluateKqlQuery(c2Query, new Map([['DeviceNetworkEvents', makeBeacons(Array(16).fill(60_000))]])).length).toBe(1);
+
+    // 2. RDP Fan-Out (HB-LM-001): 3 hosts (< 4) -> 0; 4 hosts (>= 4) -> 1
+    const rdpQuery = fs.readFileSync(path.join(rootDir, 'hunts/lateral/T1021.001-rdp-lateral-movement.kql'), 'utf8');
+    const makeRdp = (n: number) => Array.from({ length: n }, (_, i) => ({
+      Timestamp: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 30_000).toISOString(),
+      DeviceName: `SRV-0${i + 1}.contoso.test`,
+      ActionType: 'LogonSuccess',
+      LogonType: 'RemoteInteractive',
+      RemoteIP: '198.51.100.25',
+      RemoteDeviceName: 'WS-01',
+      AccountName: 'admin_user',
+      IsLocalAdmin: true
+    }));
+    expect(evaluateKqlQuery(rdpQuery, new Map([['DeviceLogonEvents', makeRdp(3)]])).length).toBe(0);
+    expect(evaluateKqlQuery(rdpQuery, new Map([['DeviceLogonEvents', makeRdp(4)]])).length).toBe(1);
+
+    // 3. Azure Resource Deletion (HB-CL-004): 2 deletions (< 3) -> 0; 3 deletions (>= 3) -> 1
+    const azQuery = fs.readFileSync(path.join(rootDir, 'hunts/cloud/T1485-azure-resource-deletion.kql'), 'utf8');
+    const makeAzDel = (n: number) => Array.from({ length: n }, (_, i) => ({
+      TimeGenerated: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 30_000).toISOString(),
+      OperationNameValue: 'Microsoft.Compute/virtualMachines/delete',
+      ActivityStatusValue: 'Succeeded',
+      Caller: 'admin@contoso.test',
+      CallerIpAddress: '198.51.100.10',
+      ResourceGroup: 'rg-prod',
+      SubscriptionId: 'sub-1'
+    }));
+    expect(evaluateKqlQuery(azQuery, new Map([['AzureActivity', makeAzDel(2)]])).length).toBe(0);
+    expect(evaluateKqlQuery(azQuery, new Map([['AzureActivity', makeAzDel(3)]])).length).toBe(1);
+
+    // 4. Mass File Rename (HB-RW-002): 19 renames (< 20) -> 0; 20 renames (>= 20) -> 1
+    const rw2Query = fs.readFileSync(path.join(rootDir, 'hunts/ransomware/T1486-mass-file-rename.kql'), 'utf8');
+    const makeRenames = (n: number) => Array.from({ length: n }, (_, i) => ({
+      Timestamp: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 1_000).toISOString(),
+      DeviceName: 'DC-01.contoso.test',
+      ActionType: 'FileRenamed',
+      FileName: `doc_${i}.docx.locked`,
+      PreviousFileName: `doc_${i}.docx`,
+      FolderPath: 'C:\\Shares',
+      InitiatingProcessFileName: 'encryptor.exe',
+      InitiatingProcessCommandLine: 'encryptor.exe',
+      InitiatingProcessAccountName: 'user'
+    }));
+    expect(evaluateKqlQuery(rw2Query, new Map([['DeviceFileEvents', makeRenames(19)]])).length).toBe(0);
+    expect(evaluateKqlQuery(rw2Query, new Map([['DeviceFileEvents', makeRenames(20)]])).length).toBe(1);
+
+    // 5. Password Spray (HB-ID-001): 20 retries on 1 account -> 0; 9 accounts (< 10) -> 0; 10 accounts (>= 10) -> 1
+    const sprayQuery = fs.readFileSync(path.join(rootDir, 'hunts/identity/T1110.003-password-spray.kql'), 'utf8');
+    const makeSpray = (distinctUsers: number, totalEvents: number) => Array.from({ length: totalEvents }, (_, i) => ({
+      TimeGenerated: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 1_000).toISOString(),
+      UserPrincipalName: `u${i % distinctUsers}@contoso.test`,
+      IPAddress: '203.0.113.50',
+      ResultType: '50126',
+      AppDisplayName: 'Office 365 Exchange Online',
+      UserAgent: 'python'
+    }));
+    expect(evaluateKqlQuery(sprayQuery, new Map([['SigninLogs', makeSpray(1, 20)]])).length).toBe(0);
+    expect(evaluateKqlQuery(sprayQuery, new Map([['SigninLogs', makeSpray(9, 9)]])).length).toBe(0);
+    expect(evaluateKqlQuery(sprayQuery, new Map([['SigninLogs', makeSpray(10, 10)]])).length).toBe(1);
   });
 });
 
