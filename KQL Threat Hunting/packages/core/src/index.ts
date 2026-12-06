@@ -7,3 +7,4 @@ export * from './catalog-builder.js';
 export * from './coverage-engine.js';
 export * from './sentinel-exporter.js';
 export * from './kql-evaluator.js';
+export * from './threshold-suite.js';

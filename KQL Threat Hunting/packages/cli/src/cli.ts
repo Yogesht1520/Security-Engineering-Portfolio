@@ -16,7 +16,9 @@ import {
   buildCatalog,
   buildCoverage,
   exportSentinelAnalyticsRule,
-  evaluateKqlQuery
+  evaluateKqlQuery,
+  runThresholdBoundarySuite,
+  shiftDatasetTimestampsToRecent
 } from '@huntbook/core';
 import { loadScenarioFromFile, generateScenarioDataset, ALL_BASELINE_TABLES } from '@huntbook/datagen';
 
@@ -374,7 +376,117 @@ program
       }
     }
 
+    let thresholdFailed = 0;
+    let multiSeedFailed = 0;
+
     if (!options.hunt) {
+      // Threshold-boundary suite (runs against real Kusto if online, else in-memory)
+      console.log(pc.bold(pc.cyan('\n🎯 Threshold-Boundary Suite (5 Hunts / 12 Cases)')));
+      const thresholdResults = await runThresholdBoundarySuite(rootDir, {
+        kusto,
+        tableSchemas,
+        useKusto: isOnline
+      });
+      const thresholdPassed = thresholdResults.filter(r => r.passed).length;
+      thresholdFailed = thresholdResults.length - thresholdPassed;
+      if (isOnline) {
+        kustoExecutions += thresholdResults.length;
+      }
+      for (const tr of thresholdResults) {
+        const label = `${tr.huntId} [${tr.caseName}]`;
+        console.log(
+          tr.passed
+            ? pc.green(`  ✔ PASS ${label} (expected ${tr.expectedRows}, got ${tr.actualRows} in ${tr.durationMs}ms)`)
+            : pc.red(`  ✖ FAIL ${label} (expected ${tr.expectedRows}, got ${tr.actualRows} in ${tr.durationMs}ms)`)
+        );
+      }
+
+      // Multi-seed baseline validation (all 5 seeds in-memory + 3-seed critical subset in real Kusto if online)
+      console.log(pc.bold(pc.cyan('\n🌱 Multi-Seed Baseline Robustness')));
+      const seeds = [1337, 2026, 4242, 9001, 12345];
+      const allHuntRecords = huntFiles.map(f => {
+        const meta = YAML.parse(fs.readFileSync(f, 'utf8'));
+        return {
+          id: meta.id as string,
+          query: fs.readFileSync(f.replace(/\.hunt\.yml$/, '.kql'), 'utf8')
+        };
+      });
+      const criticalHuntIds = new Set(['HB-C2-001', 'HB-LM-001', 'HB-CL-004', 'HB-RW-002', 'HB-ID-001']);
+      const criticalHunts = allHuntRecords.filter(h => criticalHuntIds.has(h.id));
+      const kustoSeeds = new Set([1337, 2026, 4242]);
+
+      const multiSeedResults: Array<{
+        seed: number;
+        engine: 'kusto-emulator' | 'in-memory-kql-interpreter';
+        huntsChecked: number;
+        falsePositives: number;
+        passed: boolean;
+        huntIds: string[];
+      }> = [];
+
+      for (const seed of seeds) {
+        const seedDs = generateScenarioDataset({
+          id: `baseline-${seed}`,
+          title: `Benign Baseline Seed ${seed}`,
+          seed,
+          window: { start: '2026-11-05T00:00:00Z', duration: '24h' },
+          baseline: { users: 50, tables: [...ALL_BASELINE_TABLES] },
+          steps: []
+        });
+
+        let inMemFp = 0;
+        for (const h of allHuntRecords) {
+          const rows = evaluateKqlQuery(h.query, seedDs);
+          if (rows.length > 0) inMemFp++;
+        }
+        multiSeedResults.push({
+          seed,
+          engine: 'in-memory-kql-interpreter',
+          huntsChecked: allHuntRecords.length,
+          falsePositives: inMemFp,
+          passed: inMemFp === 0,
+          huntIds: allHuntRecords.map(h => h.id)
+        });
+        if (inMemFp > 0) multiSeedFailed++;
+        console.log(
+          inMemFp === 0
+            ? pc.green(`  ✔ Seed ${seed} [in-memory]: 0 false positives across ${allHuntRecords.length} hunts`)
+            : pc.red(`  ✖ Seed ${seed} [in-memory]: ${inMemFp} false positives`)
+        );
+
+        if (isOnline && kustoSeeds.has(seed)) {
+          const shifted = shiftDatasetTimestampsToRecent(seedDs);
+          for (const [tableName, schema] of tableSchemas.entries()) {
+            await kusto.dropTableIfExists(tableName);
+            await kusto.createTable(tableName, schema.columns);
+            const rows = shifted.get(tableName) || [];
+            if (rows.length > 0) {
+              await kusto.ingestRows(tableName, schema.columns.map(c => c.name), rows);
+            }
+          }
+          let kustoFp = 0;
+          for (const h of criticalHunts) {
+            const rows = await kusto.executeQuery(h.query);
+            kustoExecutions++;
+            if (rows.length > 0) kustoFp++;
+          }
+          multiSeedResults.push({
+            seed,
+            engine: 'kusto-emulator',
+            huntsChecked: criticalHunts.length,
+            falsePositives: kustoFp,
+            passed: kustoFp === 0,
+            huntIds: criticalHunts.map(h => h.id)
+          });
+          if (kustoFp > 0) multiSeedFailed++;
+          console.log(
+            kustoFp === 0
+              ? pc.green(`  ✔ Seed ${seed} [kusto-emulator]: 0 false positives across ${criticalHunts.length} critical hunts`)
+              : pc.red(`  ✖ Seed ${seed} [kusto-emulator]: ${kustoFp} false positives`)
+          );
+        }
+      }
+
       let commitSha = process.env.GITHUB_SHA || 'unknown';
       if (commitSha === 'unknown') {
         try {
@@ -383,6 +495,32 @@ program
           // ignore if git is unavailable
         }
       }
+      const workflowRunUrl =
+        process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && process.env.GITHUB_RUN_ID
+          ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
+          : null;
+
+      let generatorVersion = '0.1.0';
+      let cliVersion = '0.1.0';
+      try {
+        generatorVersion = JSON.parse(
+          fs.readFileSync(path.resolve(rootDir, 'packages/datagen/package.json'), 'utf8')
+        ).version;
+        cliVersion = JSON.parse(
+          fs.readFileSync(path.resolve(rootDir, 'packages/cli/package.json'), 'utf8')
+        ).version;
+      } catch {
+        // fallback to defaults
+      }
+
+      const perHuntMap = new Map<string, { huntId: string; positive: any; benign: any }>();
+      for (const r of reportResults) {
+        const entry = perHuntMap.get(r.huntId) || { huntId: r.huntId, positive: null, benign: null };
+        if (r.type === 'attack') entry.positive = r;
+        else entry.benign = r;
+        perHuntMap.set(r.huntId, entry);
+      }
+
       const reportPath = path.resolve(rootDir, options.report || 'reports/latest-validation.json');
       fs.mkdirSync(path.dirname(reportPath), { recursive: true });
       fs.writeFileSync(
@@ -390,11 +528,24 @@ program
         JSON.stringify(
           {
             commitSha,
+            workflowRunUrl,
             executedAt: new Date().toISOString(),
+            versions: {
+              generatorVersion,
+              scenarioVersion: '1.0',
+              cliVersion
+            },
             validationEnvironment: {
               engine: isOnline ? 'kusto-emulator' : 'in-memory-kql-interpreter',
               nodeVersion: process.version,
               platform: process.platform
+            },
+            enginesByCategory: {
+              standardAssertions: isOnline ? 'kusto-emulator' : 'in-memory-kql-interpreter',
+              thresholdBoundary: isOnline ? 'kusto-emulator' : 'in-memory-kql-interpreter',
+              multiSeedBaseline: isOnline
+                ? 'hybrid (in-memory-kql-interpreter + kusto-emulator critical subset)'
+                : 'in-memory-kql-interpreter'
             },
             baselineSeed: 1337,
             summary: {
@@ -406,13 +557,25 @@ program
                 positiveAttackAssertions: { passed: attackPassed, total: attackTotal },
                 benignBaselineAssertions: { passed: baselinePassed, total: baselineTotal }
               },
+              thresholdBoundary: {
+                totalCases: thresholdResults.length,
+                passedCases: thresholdPassed,
+                failedCases: thresholdFailed
+              },
+              multiSeedBaseline: {
+                totalRuns: multiSeedResults.length,
+                passedRuns: multiSeedResults.length - multiSeedFailed,
+                failedRuns: multiSeedFailed
+              },
               realKustoExecution: {
                 engine: isOnline ? 'kusto-emulator' : 'in-memory-kql-interpreter',
-                executedCount: kustoExecutions,
-                totalAssertions: totalTests
+                executedCount: kustoExecutions
               }
             },
             benignEventsPerTable: baselineTableCounts || {},
+            perHuntResults: Array.from(perHuntMap.values()),
+            thresholdBoundaryResults: thresholdResults,
+            multiSeedResults,
             results: reportResults
           },
           null,
@@ -423,7 +586,7 @@ program
       console.log(pc.dim(`\n📄 Wrote validation report -> ${path.relative(rootDir, reportPath)}`));
     }
 
-    if (passedTests < totalTests) {
+    if (passedTests < totalTests || thresholdFailed > 0 || multiSeedFailed > 0) {
       process.exit(1);
     }
   });

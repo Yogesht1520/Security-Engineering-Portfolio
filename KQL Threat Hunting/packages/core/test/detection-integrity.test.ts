@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import YAML from 'yaml';
 import { evaluateKqlQuery } from '../src/kql-evaluator.js';
 import { evaluateAssertions, runQueryInKustoEmulator, shiftDatasetTimestampsToRecent } from '../src/test-runner.js';
+import { runThresholdBoundarySuite } from '../src/threshold-suite.js';
 import { loadTableSchemas } from '../src/schema-loader.js';
 import { KustoClient } from '../src/kusto-client.js';
 import { loadScenarioFromFile, generateScenarioDataset, ALL_BASELINE_TABLES } from '../../datagen/src/index.js';
@@ -754,92 +755,13 @@ describe('Detection Integrity & Mutation Testing', () => {
     }
   });
 
-  it('P1 Threshold-Boundary & Adversarial Benign Tests: exact below/above thresholds behave as designed', () => {
-    // 1. C2 Beaconing (HB-C2-001): 14 intervals (< 15) -> 0; 16 high-jitter intervals (> 0.35) -> 0; 15 regular intervals -> 1
-    const c2Query = fs.readFileSync(path.join(rootDir, 'hunts/c2/T1071-regular-beaconing.kql'), 'utf8');
-    const makeBeacons = (deltasMs: number[]) => {
-      let t = Date.parse('2026-11-05T08:00:00.000Z');
-      return deltasMs.map((d, i) => {
-        t += d;
-        return {
-          Timestamp: new Date(t).toISOString(),
-          DeviceName: 'WS-BOUNDARY.contoso.test',
-          ActionType: 'ConnectionSuccess',
-          InitiatingProcessFileName: 'agent.exe',
-          InitiatingProcessId: 500,
-          InitiatingProcessCreationTime: '2026-11-05T07:59:00.000Z',
-          RemoteIP: '203.0.113.88',
-          RemotePort: 443,
-          RemoteUrl: 'https://cdn.example'
-        };
-      });
-    };
-    // 15 timestamps = 14 intervals (< minConnections 15) -> 0 rows
-    expect(evaluateKqlQuery(c2Query, new Map([['DeviceNetworkEvents', makeBeacons(Array(15).fill(60_000))]])).length).toBe(0);
-    // 17 timestamps = 16 intervals with excessive jitter (CV > 0.35) -> 0 rows
-    const noisyDeltas = [10000, 180000, 5000, 240000, 15000, 300000, 8000, 210000, 12000, 250000, 7000, 190000, 9000, 270000, 11000, 220000, 6000];
-    expect(evaluateKqlQuery(c2Query, new Map([['DeviceNetworkEvents', makeBeacons(noisyDeltas)]])).length).toBe(0);
-    // 16 timestamps = 15 intervals with 0 jitter -> 1 row
-    expect(evaluateKqlQuery(c2Query, new Map([['DeviceNetworkEvents', makeBeacons(Array(16).fill(60_000))]])).length).toBe(1);
-
-    // 2. RDP Fan-Out (HB-LM-001): 3 hosts (< 4) -> 0; 4 hosts (>= 4) -> 1
-    const rdpQuery = fs.readFileSync(path.join(rootDir, 'hunts/lateral/T1021.001-rdp-lateral-movement.kql'), 'utf8');
-    const makeRdp = (n: number) => Array.from({ length: n }, (_, i) => ({
-      Timestamp: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 30_000).toISOString(),
-      DeviceName: `SRV-0${i + 1}.contoso.test`,
-      ActionType: 'LogonSuccess',
-      LogonType: 'RemoteInteractive',
-      RemoteIP: '198.51.100.25',
-      RemoteDeviceName: 'WS-01',
-      AccountName: 'admin_user',
-      IsLocalAdmin: true
-    }));
-    expect(evaluateKqlQuery(rdpQuery, new Map([['DeviceLogonEvents', makeRdp(3)]])).length).toBe(0);
-    expect(evaluateKqlQuery(rdpQuery, new Map([['DeviceLogonEvents', makeRdp(4)]])).length).toBe(1);
-
-    // 3. Azure Resource Deletion (HB-CL-004): 2 deletions (< 3) -> 0; 3 deletions (>= 3) -> 1
-    const azQuery = fs.readFileSync(path.join(rootDir, 'hunts/cloud/T1485-azure-resource-deletion.kql'), 'utf8');
-    const makeAzDel = (n: number) => Array.from({ length: n }, (_, i) => ({
-      TimeGenerated: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 30_000).toISOString(),
-      OperationNameValue: 'Microsoft.Compute/virtualMachines/delete',
-      ActivityStatusValue: 'Succeeded',
-      Caller: 'admin@contoso.test',
-      CallerIpAddress: '198.51.100.10',
-      ResourceGroup: 'rg-prod',
-      SubscriptionId: 'sub-1'
-    }));
-    expect(evaluateKqlQuery(azQuery, new Map([['AzureActivity', makeAzDel(2)]])).length).toBe(0);
-    expect(evaluateKqlQuery(azQuery, new Map([['AzureActivity', makeAzDel(3)]])).length).toBe(1);
-
-    // 4. Mass File Rename (HB-RW-002): 19 renames (< 20) -> 0; 20 renames (>= 20) -> 1
-    const rw2Query = fs.readFileSync(path.join(rootDir, 'hunts/ransomware/T1486-mass-file-rename.kql'), 'utf8');
-    const makeRenames = (n: number) => Array.from({ length: n }, (_, i) => ({
-      Timestamp: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 1_000).toISOString(),
-      DeviceName: 'DC-01.contoso.test',
-      ActionType: 'FileRenamed',
-      FileName: `doc_${i}.docx.locked`,
-      PreviousFileName: `doc_${i}.docx`,
-      FolderPath: 'C:\\Shares',
-      InitiatingProcessFileName: 'encryptor.exe',
-      InitiatingProcessCommandLine: 'encryptor.exe',
-      InitiatingProcessAccountName: 'user'
-    }));
-    expect(evaluateKqlQuery(rw2Query, new Map([['DeviceFileEvents', makeRenames(19)]])).length).toBe(0);
-    expect(evaluateKqlQuery(rw2Query, new Map([['DeviceFileEvents', makeRenames(20)]])).length).toBe(1);
-
-    // 5. Password Spray (HB-ID-001): 20 retries on 1 account -> 0; 9 accounts (< 10) -> 0; 10 accounts (>= 10) -> 1
-    const sprayQuery = fs.readFileSync(path.join(rootDir, 'hunts/identity/T1110.003-password-spray.kql'), 'utf8');
-    const makeSpray = (distinctUsers: number, totalEvents: number) => Array.from({ length: totalEvents }, (_, i) => ({
-      TimeGenerated: new Date(Date.parse('2026-11-05T10:00:00.000Z') + i * 1_000).toISOString(),
-      UserPrincipalName: `u${i % distinctUsers}@contoso.test`,
-      IPAddress: '203.0.113.50',
-      ResultType: '50126',
-      AppDisplayName: 'Office 365 Exchange Online',
-      UserAgent: 'python'
-    }));
-    expect(evaluateKqlQuery(sprayQuery, new Map([['SigninLogs', makeSpray(1, 20)]])).length).toBe(0);
-    expect(evaluateKqlQuery(sprayQuery, new Map([['SigninLogs', makeSpray(9, 9)]])).length).toBe(0);
-    expect(evaluateKqlQuery(sprayQuery, new Map([['SigninLogs', makeSpray(10, 10)]])).length).toBe(1);
+  it('P1 Threshold-Boundary & Adversarial Benign Tests: exact below/above thresholds behave as designed', async () => {
+    const results = await runThresholdBoundarySuite(rootDir);
+    expect(results.length).toBe(12);
+    for (const r of results) {
+      expect(r.actualRows, `${r.huntId} ${r.caseName}`).toBe(r.expectedRows);
+      expect(r.passed, `${r.huntId} ${r.caseName}`).toBe(true);
+    }
   });
 
   it('P1 Seed Reproducibility & Diversity Gate: deterministic generation and diverse baseline population', () => {
@@ -894,6 +816,12 @@ describe('Detection Integrity & Mutation Testing', () => {
     expect(uniqueIps.size).toBeGreaterThanOrEqual(40);
     expect(uniqueDevices.size).toBeGreaterThanOrEqual(40);
     expect(processNames.has('MsMpEng.exe') || processNames.has('msiexec.exe')).toBe(true);
+    // Enterprise adversarial benign activity coverage
+    expect(uniqueUsers.has('svc_backup_sync@contoso.test')).toBe(true);
+    expect(processNames.has('powershell.exe')).toBe(true);
+    expect(processNames.has('robocopy.exe')).toBe(true);
+    expect(processNames.has('schtasks.exe')).toBe(true);
+    expect(processNames.has('winget.exe')).toBe(true);
   });
 });
 

@@ -141,6 +141,25 @@ export function generateBaselineSigninLogs(
     });
   }
 
+  // High-volume service account performing scheduled automated sign-ins
+  for (let s = 0; s < 12; s++) {
+    events.push({
+      TimeGenerated: new Date(startTime.getTime() + (s * 45 + 15) * 60_000).toISOString(),
+      UserPrincipalName: 'svc_backup_sync@contoso.test',
+      UserId: '00000000-0000-0000-0000-000000000999',
+      IPAddress: '198.51.100.240',
+      ResultType: '0',
+      ResultDescription: 'Success',
+      AppDisplayName: 'Azure Backup Service',
+      AppId: faker.string.uuid(),
+      UserAgent: 'AzureBackupAgent/2.0',
+      Location: 'US',
+      LocationDetails: { countryOrRegion: 'US', city: 'Seattle' },
+      DeviceDetail: { deviceId: faker.string.uuid(), operatingSystem: 'Windows Server 2022' },
+      ConditionalAccessStatus: 'success'
+    });
+  }
+
   return events;
 }
 
@@ -205,6 +224,86 @@ export function generateBaselineProcessEvents(
     InitiatingProcessAccountName: 'SYSTEM'
   });
 
+  // Legitimate administrative PowerShell (signed script, no encoded obfuscation or download cradle)
+  events.push({
+    Timestamp: new Date(startTime.getTime() + 55 * 60_000).toISOString(),
+    DeviceId: faker.string.uuid(),
+    DeviceName: 'MGMT-01.corp.contoso.test',
+    ActionType: 'ProcessCreated',
+    FileName: 'powershell.exe',
+    FolderPath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    SHA256: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+    ProcessCommandLine: 'powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File C:\\ProgramData\\Contoso\\Admin\\HealthCheck.ps1',
+    ProcessIntegrityLevel: 'High',
+    ProcessTokenElevation: 'TokenElevationTypeFull',
+    AccountName: 'svc_sccm',
+    AccountDomain: 'CONTOSO',
+    InitiatingProcessFileName: 'CcmExec.exe',
+    InitiatingProcessCommandLine: 'C:\\Windows\\CCM\\CcmExec.exe',
+    InitiatingProcessParentFileName: 'services.exe',
+    InitiatingProcessAccountName: 'SYSTEM'
+  });
+
+  // Backup and synchronization activity (robocopy launched by VSSVC)
+  events.push({
+    Timestamp: new Date(startTime.getTime() + 70 * 60_000).toISOString(),
+    DeviceId: faker.string.uuid(),
+    DeviceName: 'FS-01.corp.contoso.test',
+    ActionType: 'ProcessCreated',
+    FileName: 'robocopy.exe',
+    FolderPath: 'C:\\Windows\\System32\\robocopy.exe',
+    SHA256: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+    ProcessCommandLine: 'robocopy.exe D:\\Shares E:\\BackupSnapshot /MIR /R:1 /W:1',
+    ProcessIntegrityLevel: 'High',
+    ProcessTokenElevation: 'TokenElevationTypeFull',
+    AccountName: 'svc_backup_sync',
+    AccountDomain: 'CONTOSO',
+    InitiatingProcessFileName: 'VSSVC.exe',
+    InitiatingProcessCommandLine: 'C:\\Windows\\System32\\vssvc.exe',
+    InitiatingProcessParentFileName: 'services.exe',
+    InitiatingProcessAccountName: 'SYSTEM'
+  });
+
+  // Scheduled enterprise maintenance query (benign query, not task creation)
+  events.push({
+    Timestamp: new Date(startTime.getTime() + 85 * 60_000).toISOString(),
+    DeviceId: faker.string.uuid(),
+    DeviceName: 'MGMT-01.corp.contoso.test',
+    ActionType: 'ProcessCreated',
+    FileName: 'schtasks.exe',
+    FolderPath: 'C:\\Windows\\System32\\schtasks.exe',
+    SHA256: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+    ProcessCommandLine: 'schtasks.exe /Query /TN "\\Contoso\\NightlyPatch" /FO LIST',
+    ProcessIntegrityLevel: 'High',
+    ProcessTokenElevation: 'TokenElevationTypeFull',
+    AccountName: 'SYSTEM',
+    AccountDomain: 'NT AUTHORITY',
+    InitiatingProcessFileName: 'svchost.exe',
+    InitiatingProcessCommandLine: 'C:\\Windows\\System32\\svchost.exe -k netsvcs',
+    InitiatingProcessParentFileName: 'services.exe',
+    InitiatingProcessAccountName: 'SYSTEM'
+  });
+
+  // Approved software deployment via winget
+  events.push({
+    Timestamp: new Date(startTime.getTime() + 95 * 60_000).toISOString(),
+    DeviceId: faker.string.uuid(),
+    DeviceName: 'WORKSTATION-001.corp.contoso.test',
+    ActionType: 'ProcessCreated',
+    FileName: 'winget.exe',
+    FolderPath: 'C:\\Program Files\\WindowsApps\\Microsoft.DesktopAppInstaller\\winget.exe',
+    SHA256: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+    ProcessCommandLine: 'winget.exe upgrade --id Microsoft.VisualStudioCode --silent',
+    ProcessIntegrityLevel: 'Medium',
+    ProcessTokenElevation: 'TokenElevationTypeLimited',
+    AccountName: 'svc_sccm',
+    AccountDomain: 'CONTOSO',
+    InitiatingProcessFileName: 'CcmExec.exe',
+    InitiatingProcessCommandLine: 'C:\\Windows\\CCM\\CcmExec.exe',
+    InitiatingProcessParentFileName: 'services.exe',
+    InitiatingProcessAccountName: 'SYSTEM'
+  });
+
   return events;
 }
 
@@ -236,6 +335,28 @@ export function generateBaselineCloudEvents(
         ActivityType: "FileDownloaded",
         ActivityObjects: [`https://contoso.sharepoint.test/sites/general/Shared Documents/Report_${k}.docx`],
         RawEventData: { ClientIP: user.ip, Operation: "FileDownloaded" }
+      });
+    }
+  }
+
+  // Legitimate OneDrive bulk synchronization below exfiltration threshold (15 files)
+  if (users.length > 0) {
+    const syncUser = users[0];
+    for (let f = 0; f < 15; f++) {
+      events.push({
+        Timestamp: new Date(startTime.getTime() + (120 + f) * 60_000).toISOString(),
+        ActionType: 'FileDownloaded',
+        Application: 'Microsoft OneDrive for Business',
+        AccountDisplayName: syncUser.name,
+        AccountId: syncUser.upn,
+        AccountType: 'Regular',
+        IPAddress: syncUser.ip,
+        CountryCode: syncUser.country,
+        City: 'Seattle',
+        UserAgent: 'OneDriveSyncEngine/24.1',
+        ActivityType: 'FileDownloaded',
+        ActivityObjects: [`https://contoso.sharepoint.test/personal/sync/Documents/Archive_${f}.pdf`],
+        RawEventData: { ClientIP: syncUser.ip, Operation: 'FileDownloaded' }
       });
     }
   }
